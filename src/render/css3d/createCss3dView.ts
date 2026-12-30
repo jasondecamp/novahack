@@ -90,6 +90,12 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
   const ring = document.createElement('div');
   ring.className = 'nh-ring';
   ring.setAttribute('aria-hidden', 'true');
+  const cursor = document.createElement('div');
+  cursor.className = 'nh-cursor';
+  cursor.setAttribute('aria-hidden', 'true');
+  cursor.hidden = true;
+  // The tile being looked at, if the player is looking around.
+  let cursorAt: { x: number; y: number } | undefined;
   stage.append(world);
   container.append(stage);
   const actors = new Map<number, HTMLElement>();
@@ -205,10 +211,17 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
   // perspective stays rooted in what is on screen, and a change of zoom or
   // of place is one transform the browser can glide between.
   const aim = (state: GameState) => {
-    const player = getPlayer(state);
+    // While the player looks around, the camera follows what they look at.
+    const focus = cursorAt ?? getPlayer(state);
     zoom = Math.min(largestGlyph / glyphSize, Math.max(smallestZoom(state), zoom));
-    const panX = (player.x + 0.5) * tileWidth - (state.level.width * tileWidth) / 2;
-    const panY = (player.y + 0.5) * tileDepth - (state.level.height * tileDepth) / 2;
+    const panX = (focus.x + 0.5) * tileWidth - (state.level.width * tileWidth) / 2;
+    const panY = (focus.y + 0.5) * tileDepth - (state.level.height * tileDepth) / 2;
+    cursor.hidden = cursorAt == null;
+    cursor.style.width = `${tileWidth}px`;
+    cursor.style.height = `${tileDepth}px`;
+    if (cursorAt != null) {
+      cursor.style.transform = `translate3d(${cursorAt.x * tileWidth}px, ${cursorAt.y * tileDepth}px, 1px)`;
+    }
     world.style.transform =
       `scale3d(${zoom}, ${zoom}, ${zoom}) rotateX(${tilt}deg) translate3d(${-panX}px, ${-panY}px, 0)`;
   };
@@ -279,7 +292,7 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
       if (boundary > 0) world.append(element);
       return { element, key: '' };
     });
-    world.append(ring);
+    world.append(ring, cursor);
 
     for (let y = 0; y < height; y += 1) write(state, y);
     for (let boundary = 1; boundary < width; boundary += 1) writeSide(state, boundary);
@@ -348,6 +361,10 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
     setOptions: (next) => {
       options = { ...options, ...next };
       if (current != null) draw(current);
+    },
+    setCursor: (at) => {
+      cursorAt = at;
+      if (current != null) aim(current);
     },
     zoomBy: (steps) => {
       zoom *= zoomStep ** steps;

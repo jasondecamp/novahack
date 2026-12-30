@@ -2,12 +2,21 @@
  * What a kind of item is. Items are data, as creatures are: the engine has
  * code for each kind of effect, not for each item.
  */
-export type ItemKind =
-  | { class: 'weapon'; name: string; damage: readonly [number, number]; minDepth: number; weight: number }
-  | { class: 'armour'; name: string; evasion: number; minDepth: number; weight: number }
-  | { class: 'ink'; name: string; effect: InkEffect; minDepth: number; weight: number }
-  | { class: 'page'; name: string; effect: PageEffect; minDepth: number; weight: number }
-  | { class: 'tool'; name: string; digs: true; minDepth: number; weight: number };
+export type ItemKind = {
+  name: string;
+  /** What the player reads on inspecting one they know for what it is. */
+  description: string;
+  /** The first level it turns up on. */
+  minDepth: number;
+  /** How common it is among the kinds that can turn up. */
+  weight: number;
+} & (
+  | { class: 'weapon'; damage: readonly [number, number] }
+  | { class: 'armour'; evasion: number }
+  | { class: 'ink'; effect: InkEffect }
+  | { class: 'page'; effect: PageEffect }
+  | { class: 'tool'; digs: true }
+);
 
 export type ItemClass = ItemKind['class'];
 
@@ -21,28 +30,28 @@ export type PageEffect = 'contents' | 'pageBreak' | 'errata' | 'blank';
  * (docs/PLAN.md, "Items belong to the written world"). Each is one row.
  */
 export const itemKinds = {
-  boneFolder: { class: 'weapon', name: 'bone folder', damage: [2, 5], minDepth: 1, weight: 5 },
-  letterOpener: { class: 'weapon', name: 'letter opener', damage: [2, 7], minDepth: 1, weight: 5 },
-  ruler: { class: 'weapon', name: 'ruler', damage: [3, 7], minDepth: 2, weight: 4 },
-  paperweight: { class: 'weapon', name: 'paperweight', damage: [3, 9], minDepth: 3, weight: 3 },
-  guillotineBlade: { class: 'weapon', name: 'guillotine blade', damage: [5, 11], minDepth: 5, weight: 2 },
+  boneFolder: { class: 'weapon', name: 'bone folder', description: 'A flat blade of polished bone for creasing paper. It will crease other things.', damage: [2, 5], minDepth: 1, weight: 5 },
+  letterOpener: { class: 'weapon', name: 'letter opener', description: 'Slim, pointed, and sharper than its job ever needed.', damage: [2, 7], minDepth: 1, weight: 5 },
+  ruler: { class: 'weapon', name: 'ruler', description: 'A length of hardwood with a brass edge. Rules were made to be enforced.', damage: [3, 7], minDepth: 2, weight: 4 },
+  paperweight: { class: 'weapon', name: 'paperweight', description: 'A lump of glass with something caught inside. Heavy enough to settle an argument.', damage: [3, 9], minDepth: 3, weight: 3 },
+  guillotineBlade: { class: 'weapon', name: 'guillotine blade', description: 'The blade of a paper cutter, unbolted from its bed. It was built to go through a ream at a stroke.', damage: [5, 11], minDepth: 5, weight: 2 },
 
-  dustJacket: { class: 'armour', name: 'dust jacket', evasion: 1, minDepth: 1, weight: 5 },
-  clothBinding: { class: 'armour', name: 'cloth binding', evasion: 2, minDepth: 1, weight: 4 },
-  leatherBinding: { class: 'armour', name: 'leather binding', evasion: 3, minDepth: 3, weight: 3 },
-  slipcase: { class: 'armour', name: 'slipcase', evasion: 4, minDepth: 5, weight: 2 },
+  dustJacket: { class: 'armour', name: 'dust jacket', description: 'A paper wrapper. It keeps off dust, and not much else.', evasion: 1, minDepth: 1, weight: 5 },
+  clothBinding: { class: 'armour', name: 'cloth binding', description: 'Stiffened cloth over board. Better than nothing between you and a blow.', evasion: 2, minDepth: 1, weight: 4 },
+  leatherBinding: { class: 'armour', name: 'leather binding', description: 'Tooled leather, thick and supple. It has outlasted several owners.', evasion: 3, minDepth: 3, weight: 3 },
+  slipcase: { class: 'armour', name: 'slipcase', description: 'A rigid case made to keep a whole volume from harm.', evasion: 4, minDepth: 5, weight: 2 },
 
-  inkOfMending: { class: 'ink', name: 'ink of mending', effect: 'mend', minDepth: 1, weight: 8 },
-  inkOfBlotting: { class: 'ink', name: 'ink of blotting', effect: 'blot', minDepth: 1, weight: 4 },
-  inkOfQuickening: { class: 'ink', name: 'ink of quickening', effect: 'quicken', minDepth: 1, weight: 4 },
-  inkOfVigour: { class: 'ink', name: 'ink of vigour', effect: 'vigour', minDepth: 2, weight: 2 },
+  inkOfMending: { class: 'ink', name: 'ink of mending', description: 'It closes wounds as it would close a tear in a page.', effect: 'mend', minDepth: 1, weight: 8 },
+  inkOfBlotting: { class: 'ink', name: 'ink of blotting', description: 'Sour, staining stuff. It hurts to drink, though it has never killed anyone.', effect: 'blot', minDepth: 1, weight: 4 },
+  inkOfQuickening: { class: 'ink', name: 'ink of quickening', description: 'It makes everything else seem to slow down for a while.', effect: 'quicken', minDepth: 1, weight: 4 },
+  inkOfVigour: { class: 'ink', name: 'ink of vigour', description: 'It leaves whoever drinks it a little more substantial than before.', effect: 'vigour', minDepth: 2, weight: 2 },
 
-  pageOfContents: { class: 'page', name: 'page of contents', effect: 'contents', minDepth: 1, weight: 5 },
-  pageBreak: { class: 'page', name: 'page break', effect: 'pageBreak', minDepth: 1, weight: 4 },
-  errata: { class: 'page', name: 'page of errata', effect: 'errata', minDepth: 1, weight: 3 },
-  blankPage: { class: 'page', name: 'blank page', effect: 'blank', minDepth: 1, weight: 2 },
+  pageOfContents: { class: 'page', name: 'page of contents', description: 'It lists everything on the level and where to find it.', effect: 'contents', minDepth: 1, weight: 5 },
+  pageBreak: { class: 'page', name: 'page break', description: 'Whatever comes after it starts somewhere else. So does whoever reads it.', effect: 'pageBreak', minDepth: 1, weight: 4 },
+  errata: { class: 'page', name: 'page of errata', description: 'A slip of corrections. It puts right what is wrong with the things its reader is using.', effect: 'errata', minDepth: 1, weight: 3 },
+  blankPage: { class: 'page', name: 'blank page', description: 'There is nothing on it.', effect: 'blank', minDepth: 1, weight: 2 },
 
-  eraser: { class: 'tool', name: 'eraser', digs: true, minDepth: 1, weight: 3 },
+  eraser: { class: 'tool', name: 'eraser', description: 'It rubs out walls. Carry it, then hold Shift and a direction, or use it and choose one. Three turns a wall.', digs: true, minDepth: 1, weight: 3 },
 } as const satisfies Record<string, ItemKind>;
 
 export type ItemId = keyof typeof itemKinds;

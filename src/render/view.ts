@@ -9,6 +9,8 @@ export type View = {
   draw: (state: GameState) => void;
   /** Bring the view up to date after a step, given the events it produced. */
   apply: (state: GameState, events: readonly GameEvent[]) => void;
+  /** Marks a tile as the one being looked at, or, given nothing, stops marking any. */
+  setCursor: (at: { x: number; y: number } | undefined) => void;
   /** Remove everything the view added. */
   destroy: () => void;
 };

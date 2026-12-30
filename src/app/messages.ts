@@ -36,8 +36,13 @@ export const describeEvent = (event: GameEvent, state: GameState): string | unde
       return `There are no stairs ${event.direction} here.`;
     case 'noWayOut':
       return 'The way out is not for you yet.';
-    case 'pickedUp':
-      return `You pick up the ${describeItem(event.item, lore)} (${event.letter}).`;
+    case 'pickedUp': {
+      const picked = `You pick up the ${describeItem(event.item, lore)} (${event.letter}).`;
+      // A tool is no use to someone who doesn't know how it is used.
+      return itemKinds[event.item.kind].class === 'tool'
+        ? `${picked} Hold Shift and a direction to rub out a wall with it.`
+        : picked;
+    }
     case 'dropped':
       return `You drop the ${describeItem(event.item, lore)}.`;
     case 'equipped':

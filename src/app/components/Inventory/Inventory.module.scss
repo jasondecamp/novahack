@@ -4,8 +4,6 @@
   display: flex;
   flex-direction: column;
   gap: tokens.$space-s;
-  width: tokens.$panel-width;
-  flex-shrink: 0;
   padding: tokens.$space-m;
   border: 1px solid tokens.$color-rule;
   border-radius: tokens.$radius;

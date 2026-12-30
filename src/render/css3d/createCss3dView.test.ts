@@ -33,8 +33,8 @@ describe('createCss3dView', () => {
     expect(container.querySelectorAll('.nh-strip')).toHaveLength(state.level.height);
     expect(container.querySelectorAll('.nh-side')).toHaveLength(state.level.width - 1);
     // Two planes, a strip to each row and each line between columns, a ring,
-    // and the player: nothing grows with the level's area.
-    expect(container.querySelector('.nh-world')?.children).toHaveLength(state.level.height + state.level.width + 3);
+    // a cursor, and the player: nothing grows with the level's area.
+    expect(container.querySelector('.nh-world')?.children).toHaveLength(state.level.height + state.level.width + 4);
   });
 
   it('puts floor on the floor, walls on top, and faces only over open ground', () => {
@@ -226,6 +226,22 @@ describe('createCss3dView', () => {
     expect(events.some((event) => event.type === 'moved')).toBe(true);
     view.apply(state, events);
     expect(panOf(container)).not.toBe(atOpening);
+  });
+
+  it('marks the tile being looked at, and turns the camera to it', () => {
+    const { container, view } = start(2, 2);
+    const cursor = () => container.querySelector<HTMLElement>('.nh-cursor');
+    expect(cursor()?.hidden).toBe(true);
+    const onPlayer = panOf(container);
+
+    view.setCursor({ x: 10, y: 4 });
+    expect(cursor()?.hidden).toBe(false);
+    expect(cursor()?.style.transform).toContain('translate3d(');
+    expect(panOf(container)).not.toBe(onPlayer);
+
+    view.setCursor(undefined);
+    expect(cursor()?.hidden).toBe(true);
+    expect(panOf(container)).toBe(onPlayer);
   });
 
   it('keeps its zoom from one level to the next', () => {

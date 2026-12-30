@@ -16,6 +16,14 @@
   width: 100%;
 }
 
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: tokens.$space-m;
+  width: tokens.$panel-width;
+  flex-shrink: 0;
+}
+
 .title {
   margin: 0;
   font-family: tokens.$font-map;

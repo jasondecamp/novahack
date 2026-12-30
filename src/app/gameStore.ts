@@ -1,6 +1,7 @@
 import { createGame, describeItem, getPlayer, itemKinds, itemLetters, step } from '../engine';
 import type { Command, GameEvent, GameOptions, GameState, ItemClass } from '../engine';
 import type { View } from '../render/view';
+import { seenHere } from './inspect';
 import { describeEvent } from './messages';
 
 /** One thing the player carries, as the inventory panel shows it. */
@@ -92,6 +93,11 @@ export const createGameStore = (from: GameOptions | GameState): GameStore => {
     const added = events
       .map((event) => describeEvent(event, state))
       .filter((message) => message != null);
+    // On coming to stand somewhere, by any means, the player notices what lies there.
+    const arrived = events.some((event) =>
+      (event.type === 'moved' && event.actorId === state.playerId) || event.type === 'arrived');
+    const here = arrived && state.over == null ? seenHere(state) : undefined;
+    if (here != null) added.push(here);
     snapshot = snap([...snapshot.messages, ...added].slice(-messageLimit));
     listeners.forEach((listener) => listener());
   };

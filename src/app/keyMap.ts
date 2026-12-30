@@ -22,13 +22,14 @@ export type CommandId =
   | 'ascend'
   | 'pickUp'
   | ItemVerb
+  | 'look'
   | 'zoomIn'
   | 'zoomOut';
 
 /** The commands that act on something carried, and so need to be told which. */
-export type ItemVerb = 'drop' | 'drink' | 'read' | 'wield' | 'wear' | 'takeOff';
+export type ItemVerb = 'drop' | 'drink' | 'read' | 'wield' | 'wear' | 'takeOff' | 'apply' | 'inspect';
 
-export const itemVerbs: readonly ItemVerb[] = ['drink', 'read', 'wield', 'wear', 'takeOff', 'drop'];
+export const itemVerbs: readonly ItemVerb[] = ['inspect', 'drink', 'read', 'wield', 'wear', 'takeOff', 'apply', 'drop'];
 
 export const isItemVerb = (id: CommandId): id is ItemVerb => (itemVerbs as readonly string[]).includes(id);
 
@@ -49,6 +50,7 @@ export const commandIds: readonly CommandId[] = [
   'ascend',
   'pickUp',
   ...itemVerbs,
+  'look',
   'zoomIn',
   'zoomOut',
 ];
@@ -60,6 +62,8 @@ const verbLabels: Record<ItemVerb, string> = {
   wield: 'Wield',
   wear: 'Wear',
   takeOff: 'Take off',
+  apply: 'Use',
+  inspect: 'Inspect',
 };
 
 const directionLabels: Record<Direction, string> = {
@@ -80,6 +84,7 @@ export const commandLabel = (id: CommandId) => {
   if (id === 'zoomIn') return 'Zoom in';
   if (id === 'zoomOut') return 'Zoom out';
   if (id === 'pickUp') return 'Pick up';
+  if (id === 'look') return 'Look around';
   if (isItemVerb(id)) return verbLabels[id];
   const dig = id.startsWith('dig');
   const name = id.slice(dig ? 'dig'.length : 'move'.length) as Direction;
@@ -96,7 +101,7 @@ export const commandFor = (id: CommandId): Command | undefined => {
   if (id === 'ascend') return { type: 'ascend' };
   if (id === 'pickUp') return { type: 'pickUp' };
   // Zooming is the shell's own business, and an item verb has to be told which item first.
-  if (id === 'zoomIn' || id === 'zoomOut' || isItemVerb(id)) return undefined;
+  if (id === 'zoomIn' || id === 'zoomOut' || id === 'look' || isItemVerb(id)) return undefined;
   const type = id.startsWith('dig') ? 'dig' : 'move';
   const direction = directions[id.slice(type.length) as Direction];
   return { type, ...direction };
@@ -114,6 +119,9 @@ const build = (keys: Record<Direction, string[]>, wait: string[]): KeyMap => {
     wear: ['Shift+KeyW'],
     takeOff: ['Shift+KeyT'],
     drop: ['KeyD'],
+    apply: ['KeyA'],
+    inspect: ['KeyI'],
+    look: ['Semicolon'],
     zoomIn: ['Equal', 'NumpadAdd'],
     zoomOut: ['Minus', 'NumpadSubtract'],
   } as KeyMap;
@@ -161,6 +169,10 @@ export const keyOf = ({ code, shiftKey, ctrlKey, altKey, metaKey }: KeyPress): s
   return shiftKey ? `Shift+${code}` : code;
 };
 
+/** The direction a movement command goes in, or nothing for any other command. */
+export const directionOf = (id: CommandId): { dx: Step; dy: Step } | undefined =>
+  (id.startsWith('move') ? directions[id.slice('move'.length) as Direction] : undefined);
+
 export const commandIdForKey = (keyMap: KeyMap, key: string): CommandId | undefined =>
   commandIds.find((id) => keyMap[id].includes(key));
 
@@ -186,6 +198,7 @@ const codeLabels: Record<string, string> = {
   ArrowLeft: 'Left arrow',
   ArrowRight: 'Right arrow',
   Period: '.',
+  Semicolon: ';',
   Equal: '=',
   Minus: '-',
   NumpadAdd: 'Number pad +',

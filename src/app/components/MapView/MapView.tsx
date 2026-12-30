@@ -1,5 +1,5 @@
 import classNames from 'classnames';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import type { KeyboardEvent } from 'react';
 import { createCss3dView } from '../../../render/css3d/createCss3dView';
 import type { Css3dOptions, Css3dView } from '../../../render/css3d/createCss3dView';
@@ -7,8 +7,12 @@ import { createTextView } from '../../../render/text/createTextView';
 import type { View } from '../../../render/view';
 import type { DisplaySettings } from '../../display';
 import { useGameSnapshot, useGameStore } from '../../GameContext';
-import { verbApplies, verbCommand, verbNothing, verbQuestion } from '../../itemVerbs';
-import { commandFor, commandIdForKey, isItemVerb, keyOf } from '../../keyMap';
+import type { CarriedEntry } from '../../gameStore';
+import { inspectTile } from '../../inspect';
+import type { Inspection } from '../../inspect';
+import { verbApplies, verbNothing, verbQuestion } from '../../itemVerbs';
+import type { Pending } from '../../itemVerbs';
+import { commandFor, commandIdForKey, directionOf, isItemVerb, keyOf } from '../../keyMap';
 import type { ItemVerb, KeyMap } from '../../keyMap';
 import { ringColours, roleColours } from '../../palette';
 import { raceGlyphs } from '../../races';
@@ -17,6 +21,12 @@ import styles from './MapView.module.scss';
 type MapViewProps = {
   keyMap: KeyMap;
   display: DisplaySettings;
+  /** What the map is waiting to be told, if a command is part way through. */
+  pending: Pending | null;
+  onPending: (pending: Pending | null) => void;
+  /** Carries out a verb on a thing, once the player has said which. */
+  onVerb: (verb: ItemVerb, item: CarriedEntry) => void;
+  onInspect: (inspection: Inspection) => void;
 };
 
 const css3dOptions = (display: DisplaySettings): Css3dOptions => ({
@@ -39,13 +49,16 @@ const visionMatrices = {
  * The map. React renders only its frame: the view inside draws the level and
  * keeps it current from the engine's events. Keys are heard only while the
  * map has focus, and only the ones bound to a command are consumed.
+ *
+ * Some commands take more than one key: a verb then a thing's letter, a tool
+ * then a direction, a look then wherever the cursor is taken. While one is
+ * part way through, the next key belongs to it, whatever it is bound to.
  */
-export const MapView = ({ keyMap, display }: MapViewProps) => {
+export const MapView = ({ keyMap, display, pending, onPending, onVerb, onInspect }: MapViewProps) => {
   const store = useGameStore();
   const { inventory } = useGameSnapshot();
-  // A verb that has been asked for and is waiting to be told which item.
-  const [asking, setAsking] = useState<ItemVerb | null>(null);
   const container = useRef<HTMLDivElement>(null);
+  const view = useRef<View | null>(null);
   const css3d = useRef<Css3dView | null>(null);
   const options = useRef(display);
   const { renderer } = display;
@@ -57,36 +70,72 @@ export const MapView = ({ keyMap, display }: MapViewProps) => {
 
   useEffect(() => {
     if (container.current == null) return undefined;
-    let view: View;
+    let made: View;
     if (renderer === '3d') {
       css3d.current = createCss3dView(container.current, css3dOptions(options.current));
-      view = css3d.current;
+      made = css3d.current;
     } else {
-      view = createTextView(container.current, { rememberedClass: styles.remembered });
+      made = createTextView(container.current, { rememberedClass: styles.remembered });
     }
-    const detach = store.attachView(view);
+    view.current = made;
+    const detach = store.attachView(made);
     return () => {
       detach();
-      view.destroy();
+      made.destroy();
+      view.current = null;
       css3d.current = null;
     };
   }, [store, renderer]);
 
-  const choices = asking == null ? [] : inventory.filter((item) => verbApplies(asking, item));
+  // The cursor shows where a look has got to, and the map takes the keys for
+  // whatever is pending, including what was asked for from the inventory.
+  const lookX = pending?.type === 'look' ? pending.x : undefined;
+  const lookY = pending?.type === 'look' ? pending.y : undefined;
+  useEffect(() => {
+    view.current?.setCursor(lookX == null || lookY == null ? undefined : { x: lookX, y: lookY });
+  }, [lookX, lookY, renderer, store]);
+  useEffect(() => {
+    if (pending != null) container.current?.focus();
+  }, [pending]);
+
+  const choices = pending?.type === 'item' ? inventory.filter((item) => verbApplies(pending.verb, item)) : [];
+
+  const lookAt = (x: number, y: number) => {
+    onPending({ type: 'look', x, y });
+    onInspect(inspectTile(store.getState(), x, y));
+  };
+
+  const handlePending = (event: KeyboardEvent, waiting: Pending) => {
+    const key = keyOf(event);
+    if (key == null) return;
+    event.preventDefault();
+    const id = commandIdForKey(keyMap, key);
+    const direction = id == null ? undefined : directionOf(id);
+
+    if (waiting.type === 'item') {
+      const item = choices.find((choice) => choice.letter === event.key);
+      onPending(null);
+      if (item != null) onVerb(waiting.verb, item);
+    } else if (waiting.type === 'direction') {
+      onPending(null);
+      if (direction != null) store.dispatch({ type: 'dig', ...direction });
+    } else if (direction != null) {
+      const { width, height } = store.getState().level;
+      lookAt(
+        Math.min(width - 1, Math.max(0, waiting.x + direction.dx)),
+        Math.min(height - 1, Math.max(0, waiting.y + direction.dy)),
+      );
+    } else {
+      // Any key that isn't a direction ends the look.
+      onPending(null);
+    }
+  };
 
   const handleKeyDown = (event: KeyboardEvent) => {
-    // While a verb waits, the next key is the letter of the item it is for,
-    // whatever that key is bound to otherwise. Escape, or any key that is
-    // not one of the letters on offer, lets the verb go.
-    if (asking != null) {
-      if (keyOf(event) == null) return;
-      event.preventDefault();
-      const item = choices.find((choice) => choice.letter === event.key);
-      if (item != null) store.dispatch(verbCommand(asking, item));
-      setAsking(null);
+    if (pending != null) {
+      handlePending(event, pending);
       return;
     }
-
     const key = keyOf(event);
     const id = key == null ? undefined : commandIdForKey(keyMap, key);
     if (id == null) return;
@@ -95,11 +144,23 @@ export const MapView = ({ keyMap, display }: MapViewProps) => {
     if (command != null) store.dispatch(command);
     else if (id === 'zoomIn') css3d.current?.zoomBy(1);
     else if (id === 'zoomOut') css3d.current?.zoomBy(-1);
-    else if (isItemVerb(id)) {
-      if (inventory.some((item) => verbApplies(id, item))) setAsking(id);
+    else if (id === 'look') {
+      const player = store.getState().actors.find((actor) => actor.id === store.getState().playerId);
+      if (player != null) lookAt(player.x, player.y);
+    } else if (isItemVerb(id)) {
+      if (inventory.some((item) => verbApplies(id, item))) onPending({ type: 'item', verb: id });
       else store.say(verbNothing[id]);
     }
   };
+
+  let asking: string | undefined;
+  if (pending?.type === 'item') {
+    asking = `${verbQuestion[pending.verb]} ${choices.map((choice) => `${choice.letter} ${choice.name}`).join(', ')}. Escape to cancel.`;
+  } else if (pending?.type === 'direction') {
+    asking = 'Which way? Press a direction, or Escape to cancel.';
+  } else if (pending?.type === 'look') {
+    asking = 'Looking around. Move with the direction keys; any other key stops.';
+  }
 
   return (
     <>
@@ -118,13 +179,9 @@ export const MapView = ({ keyMap, display }: MapViewProps) => {
           aria-label='Dungeon map'
           tabIndex={0}
           onKeyDown={handleKeyDown}
-          onBlur={() => setAsking(null)}
+          onBlur={() => onPending(null)}
         />
-        {asking != null && (
-          <p className={styles.asking} role='status'>
-            {verbQuestion[asking]} {choices.map((choice) => `${choice.letter} ${choice.name}`).join(', ')}. Escape to cancel.
-          </p>
-        )}
+        {asking != null && <p className={styles.asking} role='status'>{asking}</p>}
         {renderer === '3d' && (
           <div className={styles.zoom}>
             <button type='button' aria-label='Zoom out' onClick={() => css3d.current?.zoomBy(-1)}>−</button>

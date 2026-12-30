@@ -13,6 +13,20 @@ export type TextViewOptions = {
  */
 export const createTextView = (container: HTMLElement, { rememberedClass }: TextViewOptions = {}): View => {
   let rows: { element: HTMLElement; key: string }[] = [];
+  let cursorAt: { x: number; y: number } | undefined;
+  const cursor = document.createElement('span');
+  cursor.setAttribute('aria-hidden', 'true');
+  cursor.style.cssText = 'position:absolute;top:0;width:1ch;height:100%;outline:2px solid currentColor;pointer-events:none';
+
+  // A row's contents are replaced when it is rewritten, so the cursor is put back after any change.
+  const placeCursor = () => {
+    cursor.remove();
+    const row = cursorAt == null ? undefined : rows[cursorAt.y];
+    if (cursorAt == null || row == null) return;
+    row.element.style.position = 'relative';
+    cursor.style.left = `${cursorAt.x}ch`;
+    row.element.append(cursor);
+  };
 
   const write = (state: GameState, y: number) => {
     const row = rows[y];
@@ -42,6 +56,7 @@ export const createTextView = (container: HTMLElement, { rememberedClass }: Text
       return { element, key: '' };
     });
     rows.forEach((_, y) => write(state, y));
+    placeCursor();
   };
 
   const apply = (state: GameState, events: readonly GameEvent[]) => {
@@ -69,5 +84,16 @@ export const createTextView = (container: HTMLElement, { rememberedClass }: Text
     });
   };
 
-  return { draw, apply, destroy: clear };
+  return {
+    draw,
+    apply: (state, events) => {
+      apply(state, events);
+      placeCursor();
+    },
+    setCursor: (at) => {
+      cursorAt = at;
+      placeCursor();
+    },
+    destroy: clear,
+  };
 };

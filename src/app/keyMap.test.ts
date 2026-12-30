@@ -1,6 +1,7 @@
 // @vitest-environment node
 import {
-  bindKey, commandFor, commandIdForKey, commandIds, commandLabel, defaultKeyMap, keyLabel, keyOf, readKeyMap, unbindKey,
+  bindKey, commandFor, commandIdForKey, commandIds, commandLabel, defaultKeyMap, directionOf, keyLabel, keyOf, readKeyMap,
+  unbindKey,
   viKeyMap,
 } from './keyMap';
 
@@ -22,7 +23,10 @@ describe('keyOf', () => {
 
 describe('the key maps', () => {
   it('give every command a label and an engine command', () => {
-    expect(commandIds).toHaveLength(28);
+    expect(commandIds).toHaveLength(31);
+    expect(directionOf('moveSouthWest')).toEqual({ dx: -1, dy: 1 });
+    expect(directionOf('digSouthWest')).toBeUndefined();
+    expect(commandFor('look')).toBeUndefined();
     expect(commandFor('pickUp')).toEqual({ type: 'pickUp' });
     expect(commandFor('drink')).toBeUndefined();
     expect(commandLabel('takeOff')).toBe('Take off');

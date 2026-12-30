@@ -43,6 +43,20 @@ describe('createTextView', () => {
     expect(rowsOf(container)).toEqual(renderText(state));
   });
 
+  it('marks the tile being looked at, through rewrites, without changing what a row reads', () => {
+    const { state, container, view } = start(2, 2);
+    view.setCursor({ x: 4, y: 2 });
+    const marked = () => [...container.children].findIndex((row) => row.querySelector('[aria-hidden]') != null);
+    expect(marked()).toBe(2);
+    expect(rowsOf(container)).toEqual(renderText(state));
+    view.apply(state, step(state, { type: 'move', dx: 1, dy: 0 }));
+    expect(marked()).toBe(2);
+    view.setCursor({ x: 4, y: 3 });
+    expect(marked()).toBe(3);
+    view.setCursor(undefined);
+    expect(marked()).toBe(-1);
+  });
+
   it('marks what is remembered but out of sight', () => {
     const { state, container, view } = start(1, 1);
     for (let moves = 0; moves < 20; moves += 1) view.apply(state, step(state, { type: 'move', dx: 1, dy: 0 }));

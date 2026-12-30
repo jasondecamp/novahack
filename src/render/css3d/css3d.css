@@ -42,6 +42,7 @@
 .nh-plane,
 .nh-strip,
 .nh-side,
+.nh-cursor,
 .nh-actor,
 .nh-ring {
   position: absolute;
@@ -115,6 +116,17 @@
 .nh-top .nh-remembered,
 .nh-strip .nh-remembered {
   background: var(--nh-wall-remembered);
+}
+
+/* The tile being looked at. */
+.nh-cursor {
+  box-sizing: border-box;
+  border: 0.1em solid var(--nh-ink);
+  pointer-events: none;
+}
+
+.nh-cursor[hidden] {
+  display: none;
 }
 
 /* An actor is a letter standing on its tile, turned to face the camera. */
