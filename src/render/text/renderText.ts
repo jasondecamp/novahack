@@ -18,12 +18,15 @@ export const itemGlyphAt = (state: GameState, x: number, y: number) => {
  * memory: `known` everywhere, `lit` only there.
  */
 export const knowledgeOf = (state: GameState, x: number, y: number) => {
-  if (state.over != null) {
-    const player = getPlayer(state);
-    return { known: true, lit: player.x === x && player.y === y, over: true };
-  }
-  const lit = isVisible(state.level, x, y);
-  return { known: lit || isSeen(state.level, x, y), lit, over: false };
+  const inSight = isVisible(state.level, x, y);
+  const seen = inSight || isSeen(state.level, x, y);
+  if (state.over == null) return { known: seen, lit: inSight, over: false, was: undefined };
+  const player = getPlayer(state);
+  // What the player knew of the tile when they died, for a view that shows the change.
+  let was: 'inSight' | 'remembered' | 'unknown' = 'unknown';
+  if (inSight) was = 'inSight';
+  else if (seen) was = 'remembered';
+  return { known: true, lit: player.x === x && player.y === y, over: true, was };
 };
 
 /** A stretch of a row that is all in sight, or all remembered. */

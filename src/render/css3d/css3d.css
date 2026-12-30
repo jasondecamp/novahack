@@ -86,7 +86,9 @@
 }
 
 .nh-side .nh-lit::before,
-.nh-side .nh-remembered::before {
+.nh-side .nh-remembered::before,
+.nh-side .nh-dimmed::before,
+.nh-side .nh-revealed::before {
   content: '';
   position: absolute;
   z-index: -1;
@@ -97,12 +99,42 @@
   background: var(--nh-wall-side);
 }
 
-.nh-side .nh-remembered::before {
+.nh-side .nh-remembered::before,
+.nh-side .nh-dimmed::before,
+.nh-side .nh-revealed::before {
   background: var(--nh-wall-remembered);
 }
 
-.nh-remembered {
+.nh-remembered,
+.nh-dimmed,
+.nh-revealed {
   color: var(--nh-ink-faint);
+}
+
+/* Death. What was in sight loses its ink, and what was never found is
+   written in, each stretch a little later the further it is from where the
+   player fell: the view sets that delay on the stretch. */
+.nh-dimmed {
+  animation-name: nh-drain;
+  animation-duration: 1.2s;
+  animation-timing-function: ease-out;
+  animation-fill-mode: backwards;
+}
+
+.nh-revealed,
+.nh-faint {
+  animation-name: nh-write-in;
+  animation-duration: 0.9s;
+  animation-timing-function: ease-out;
+  animation-fill-mode: backwards;
+}
+
+@keyframes nh-drain {
+  from { color: var(--nh-ink); }
+}
+
+@keyframes nh-write-in {
+  from { opacity: 0; }
 }
 
 .nh-top .nh-lit {
@@ -114,7 +146,11 @@
 }
 
 .nh-top .nh-remembered,
-.nh-strip .nh-remembered {
+.nh-top .nh-dimmed,
+.nh-top .nh-revealed,
+.nh-strip .nh-remembered,
+.nh-strip .nh-dimmed,
+.nh-strip .nh-revealed {
   background: var(--nh-wall-remembered);
 }
 
@@ -144,19 +180,57 @@
   paint-order: stroke fill;
 }
 
-/* The dead. The player's letter no longer stands: it lies on its tile, struck
-   through as a deleted word is. Everyone else is as faint as a memory. */
+/* The dead. The player's letter topples: it falls onto its side on the
+   floor, loses its colour, and is struck out with a heavy stroke of ink, as
+   a deleted word is. Everyone else is as faint as a memory. */
 .nh-fallen {
-  text-decoration-line: line-through;
-  text-decoration-thickness: 0.12em;
+  opacity: 0.75;
+  transition-duration: 0.7s;
+  transition-property: transform, opacity;
+  transition-timing-function: ease-in;
+}
+
+.nh-fallen::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: -55%;
+  width: 210%;
+  height: 0.16em;
+  margin-top: -0.08em;
+  background: var(--nh-ink);
+  transform: rotate(-14deg);
+  animation-name: nh-strike;
+  animation-duration: 0.35s;
+  animation-delay: 0.7s;
+  animation-timing-function: ease-out;
+  animation-fill-mode: backwards;
+}
+
+@keyframes nh-strike {
+  from { clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0 0 0 0); }
 }
 
 .nh-faint {
   color: var(--nh-ink-faint);
 }
 
-.nh-ring[hidden] {
-  display: none;
+/* Where the ring of light was, ink pools under the fallen and spreads. */
+.nh-ring.nh-pool {
+  border: 0;
+  background: var(--nh-ink);
+  box-shadow: 0 0 0.5em 0.2em var(--nh-ink);
+  opacity: 0.3;
+  animation-name: nh-pool;
+  animation-duration: 1.6s;
+  animation-timing-function: ease-out;
+  animation-iteration-count: 1;
+  animation-fill-mode: backwards;
+}
+
+@keyframes nh-pool {
+  from { opacity: 0; scale: 0.2; }
 }
 
 /* An invisible player is hidden entirely; the ring is all that shows. */
@@ -192,7 +266,12 @@
     transition-duration: 0s;
   }
 
-  .nh-ring {
+  .nh-ring,
+  .nh-ring.nh-pool,
+  .nh-dimmed,
+  .nh-revealed,
+  .nh-faint,
+  .nh-fallen::after {
     animation-name: none;
   }
 }

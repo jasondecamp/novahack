@@ -8,13 +8,22 @@ import type { GameState } from '../../engine';
  */
 export type Layer = 'floor' | 'top' | 'face';
 
-/** A stretch of a row that is all blank, all in sight, or all remembered. */
-export type LayerRun = { text: string; kind: 'blank' | 'lit' | 'remembered' };
+/**
+ * A stretch of a row that is all of one kind: blank, in sight, or
+ * remembered. Once the run is over there are two more, both as faint as a
+ * memory: `dimmed` was in sight when the player died, and `revealed` is what
+ * they never found. `x` is the column the stretch starts at.
+ */
+export type LayerRun = { text: string; kind: 'blank' | 'lit' | 'remembered' | 'dimmed' | 'revealed'; x: number };
 
 const known = (state: GameState, x: number, y: number) => knowledgeOf(state, x, y).known;
 
-const kindOf = (state: GameState, x: number, y: number): LayerRun['kind'] =>
-  (knowledgeOf(state, x, y).lit ? 'lit' : 'remembered');
+const kindOf = (state: GameState, x: number, y: number): LayerRun['kind'] => {
+  const { lit, was } = knowledgeOf(state, x, y);
+  if (lit) return 'lit';
+  if (was === 'inSight') return 'dimmed';
+  return was === 'unknown' ? 'revealed' : 'remembered';
+};
 
 // What one tile shows on one surface, or a space if it shows nothing there.
 const glyphAt = (state: GameState, layer: Layer, x: number, y: number) => {
@@ -43,7 +52,7 @@ export const layerRuns = (state: GameState, layer: Layer, y: number): LayerRun[]
     if (text !== ' ') kind = kindOf(state, x, y);
     const last = runs[runs.length - 1];
     if (last != null && last.kind === kind) last.text += text;
-    else runs.push({ text, kind });
+    else runs.push({ text, kind, x });
   }
   return runs;
 };
@@ -73,7 +82,8 @@ export const sideRuns = (state: GameState, boundary: number): LayerRun[] => {
     const text = kind === 'blank' ? ' ' : '#';
     const last = runs[runs.length - 1];
     if (last != null && last.kind === kind) last.text += text;
-    else runs.push({ text, kind });
+    // Along a side face a stretch runs north to south, so it starts at a row.
+    else runs.push({ text, kind, x: y });
   }
   return runs;
 };

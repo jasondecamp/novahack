@@ -251,15 +251,16 @@ describe('createCss3dView', () => {
     expect(zoomOf(container)).toBeCloseTo(1.2);
   });
 
-  it('shows death: the player struck through and fallen, the ring out, and the level laid bare and faint', () => {
+  it('shows death: the player toppled and struck out, ink pooling, and the level laid bare and faint', () => {
     const { state, container, view } = start(1, 1);
     // A creature the player never saw, walled in, and the one that does the killing.
     addCreature(state, 'widow', 17, 5);
     addCreature(state, 'erasure', 2, 1);
     getPlayer(state).hp = 1;
     view.draw(state);
-    const standing = container.querySelector<HTMLElement>('.nh-player')?.style.transform;
-    expect(standing).toContain('rotateX');
+    const standing = container.querySelector<HTMLElement>('.nh-player');
+    const floor = container.querySelector('.nh-floor');
+    expect(standing?.style.transform).toContain('rotateX');
     expect(layerText(state, 'floor', 5).charAt(17)).toBe(' ');
 
     let events = step(state, { type: 'wait' });
@@ -270,10 +271,14 @@ describe('createCss3dView', () => {
     view.apply(state, events);
     expect(state.over).toBeDefined();
 
+    // Nothing is built again, so the letter that stood is the one that falls.
     const player = container.querySelector<HTMLElement>('.nh-player');
+    expect(player).toBe(standing);
+    expect(container.querySelector('.nh-floor')).toBe(floor);
     expect(player).toHaveClass('nh-fallen');
+    expect(player?.style.transform).toContain('rotateZ(-90deg)');
     expect(player?.style.transform).not.toContain('rotateX');
-    expect(container.querySelector<HTMLElement>('.nh-ring')?.hidden).toBe(true);
+    expect(container.querySelector('.nh-ring')).toHaveClass('nh-pool');
 
     expectInStep(container, state);
     expect(layerText(state, 'floor', 5).charAt(17)).toBe('.');
@@ -282,6 +287,15 @@ describe('createCss3dView', () => {
     const others = [...container.querySelectorAll('.nh-actor:not(.nh-player)')];
     expect(others.map((other) => other.textContent).sort()).toEqual(['e', 'w']);
     others.forEach((other) => expect(other).toHaveClass('nh-faint'));
+
+    // The change spreads from where the player fell: the further, the later.
+    const delays = [...container.querySelectorAll<HTMLElement>('.nh-floor .nh-revealed, .nh-floor .nh-dimmed')]
+      .map((span) => Number.parseFloat(span.style.animationDelay));
+    expect(delays.length).toBeGreaterThan(4);
+    expect(Math.min(...delays)).toBeLessThan(200);
+    expect(Math.max(...delays)).toBeGreaterThan(600);
+    expect(container.querySelector('.nh-floor .nh-dimmed')).not.toBeNull();
+    expect(container.querySelector('.nh-floor .nh-revealed')).not.toBeNull();
   });
 
   it('shows a player who died invisible', () => {

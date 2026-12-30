@@ -117,25 +117,39 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
     return plane;
   };
 
-  // Rewrites a row or strip if what it shows has changed. Says whether it shows anything.
-  const fill = (row: Row, runs: LayerRun[]) => {
-    const key = runs.map((run) => `${run.kind.charAt(0)}${run.text}`).join('');
+  // How long after the player's death a tile's change begins: the further
+  // from where they fell, the later, so that it spreads outward from them.
+  const spreadDelay = (state: GameState, x: number, y: number) => {
+    const player = getPlayer(state);
+    return Math.min(2400, Math.max(Math.abs(x - player.x), Math.abs(y - player.y)) * 45);
+  };
+
+  // Rewrites a row or strip if what it shows has changed. Says whether it
+  // shows anything. `where` gives the tile at the middle of a stretch.
+  const fill = (state: GameState, row: Row, runs: LayerRun[], where: (run: LayerRun) => { x: number; y: number }) => {
+    const key = runs.map((run) => `${run.kind.slice(0, 2)}${run.text}`).join('');
     if (key !== row.key) {
       row.key = key;
       row.element.replaceChildren(...runs.map((run) => {
         const span = document.createElement('span');
         span.textContent = run.text;
         if (run.kind !== 'blank') span.className = `nh-${run.kind}`;
+        if (run.kind === 'dimmed' || run.kind === 'revealed') {
+          const { x, y } = where(run);
+          span.style.animationDelay = `${spreadDelay(state, x, y)}ms`;
+        }
         return span;
       }));
     }
     return runs.some((run) => run.kind !== 'blank');
   };
 
+  const middle = (run: LayerRun) => run.x + Math.floor(run.text.length / 2);
+
   const write = (state: GameState, y: number) => {
     layers.forEach((layer) => {
       const row = rows[layer][y];
-      if (row != null) fill(row, layerRuns(state, layer, y));
+      if (row != null) fill(state, row, layerRuns(state, layer, y), (run) => ({ x: middle(run), y }));
     });
   };
 
@@ -143,7 +157,8 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
   // the browser has only the faces the player knows about to draw.
   const writeSide = (state: GameState, boundary: number) => {
     const side = sides[boundary];
-    if (side != null) side.element.hidden = !fill(side, sideRuns(state, boundary));
+    if (side == null) return;
+    side.element.hidden = !fill(state, side, sideRuns(state, boundary), (run) => ({ x: boundary, y: middle(run) }));
   };
 
   // An actor stands on the middle of its tile, so a wall to the south hides
@@ -190,10 +205,19 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
       element.textContent = glyphOf(state, actor);
       if (actor.id === state.playerId) {
         stylePlayer(element, over);
-        // The dead lie flat on their tile, just above the floor.
-        if (over) element.style.transform = `translate3d(${actor.x * tileWidth}px, ${actor.y * tileDepth}px, 1px)`;
-        else stand(element, actor.x, actor.y);
+        // The dead lie on the floor of their tile, toppled onto their side.
+        if (over) {
+          element.style.transform =
+            `translate3d(${actor.x * tileWidth}px, ${actor.y * tileDepth}px, 1px) rotateZ(-90deg)`;
+        } else {
+          stand(element, actor.x, actor.y);
+        }
       } else {
+        if (over && !element.classList.contains('nh-faint')) {
+          // One the player could see fades with the level; one they couldn't is written in with it.
+          element.style.animationName = isVisible(state.level, actor.x, actor.y) ? 'none' : '';
+          element.style.animationDelay = `${spreadDelay(state, actor.x, actor.y)}ms`;
+        }
         element.classList.toggle('nh-faint', over);
         stand(element, actor.x, actor.y);
       }
@@ -206,8 +230,8 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
 
     const player = getPlayer(state);
     const size = tileDepth * 1.5;
-    // The ring of light goes out with the player.
-    ring.hidden = over;
+    // The ring of light goes out with the player, and ink pools where it was.
+    ring.classList.toggle('nh-pool', over);
     ring.style.width = `${size}px`;
     ring.style.height = `${size}px`;
     ring.style.color = options.ring;
@@ -315,12 +339,15 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
 
   const apply = (state: GameState, events: readonly GameEvent[]) => {
     current = state;
-    // Arriving on a level, and dying, each change everything in view at once.
-    if (events.some((event) => event.type === 'arrived' || (event.type === 'died' && event.actorId === state.playerId))) {
+    if (events.some((event) => event.type === 'arrived')) {
       draw(state);
       return;
     }
-    if (events.some((event) => event.type === 'levelRevealed')) {
+    // The player's death changes the whole level, but nothing is built
+    // again: what is there is rewritten where it stands, so that the letter
+    // can fall and the change can spread from it.
+    const playerDied = events.some((event) => event.type === 'died' && event.actorId === state.playerId);
+    if (playerDied || events.some((event) => event.type === 'levelRevealed')) {
       for (let y = 0; y < state.level.height; y += 1) write(state, y);
       for (let boundary = 1; boundary < state.level.width; boundary += 1) writeSide(state, boundary);
     } else if (events.some((event) => event.type === 'sightChanged')) {
