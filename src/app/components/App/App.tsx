@@ -7,6 +7,7 @@ import { dropSavedGame, keepSavedGame } from '../../savedGame';
 import { useKeyMap } from '../../useKeyMap';
 import { Display } from '../Display/Display';
 import { GameOver } from '../GameOver/GameOver';
+import { Inventory } from '../Inventory/Inventory';
 import { KeyBindings } from '../KeyBindings/KeyBindings';
 import { MapView } from '../MapView/MapView';
 import { Messages } from '../Messages/Messages';
@@ -55,13 +56,17 @@ export const App = ({ game, newSeed }: AppProps) => {
     <GameContext value={store}>
       <main className={styles.app}>
         <h1 className={styles.title}>NovaHack</h1>
-        <MapView keyMap={keyMap} display={display} />
+        <div className={styles.play}>
+          <MapView keyMap={keyMap} display={display} />
+          <Inventory />
+        </div>
         <Display settings={display} onChange={setDisplay} />
         <GameOver onNewRun={startNewRun} />
         <Messages />
         <Status />
         <p className={styles.help}>
-          Click the map to play. Walk into a creature to attack it. Stairs lead down (&gt;) and back up (&lt;).
+          Click the map to play. Walk into a creature to attack it. Pick things up with the comma, and see
+          the key bindings for what to do with them. Stairs lead down (&gt;) and back up (&lt;).
         </p>
         <button type='button' aria-expanded={showKeys} onClick={() => setShowKeys(!showKeys)}>
           {showKeys ? 'Hide key bindings' : 'Key bindings'}

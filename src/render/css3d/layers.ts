@@ -1,4 +1,5 @@
 import { isSeen, isVisible, terrainAt } from '../../engine';
+import { itemGlyphAt } from '../text/renderText';
 import type { GameState } from '../../engine';
 
 /**
@@ -19,6 +20,8 @@ const glyphAt = (state: GameState, layer: Layer, x: number, y: number) => {
   const terrain = terrainAt(state.level, x, y);
   if (layer === 'floor') {
     if (terrain === 'wall') return ' ';
+    const item = itemGlyphAt(state, x, y);
+    if (item != null) return item;
     if (terrain === 'stairsDown') return '>';
     return terrain === 'stairsUp' ? '<' : '.';
   }

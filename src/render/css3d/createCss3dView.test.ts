@@ -1,6 +1,6 @@
 import { createGame, step } from '../../engine';
 import type { GameState } from '../../engine';
-import { addCreature, testRoom, withLevel } from '../../test/withLevel';
+import { addCreature, giveItem, placeItem, testRoom, withLevel } from '../../test/withLevel';
 import { createCss3dView } from './createCss3dView';
 import { layerText, sideText } from './layers';
 
@@ -113,6 +113,7 @@ describe('createCss3dView', () => {
 
   it('keeps up with the game from its events alone', () => {
     const { state, container, view } = start();
+    giveItem(state, 'eraser');
     const before = container.querySelector<HTMLElement>('.nh-player')?.style.transform;
     view.apply(state, step(state, { type: 'dig', dx: 1, dy: 0 }));
     view.apply(state, step(state, { type: 'move', dx: 1, dy: 0 }));
@@ -120,6 +121,24 @@ describe('createCss3dView', () => {
     expectInStep(container, state);
     expect(container.querySelector<HTMLElement>('.nh-player')?.style.transform).not.toBe(before);
     expect(container.querySelectorAll('.nh-player')).toHaveLength(1);
+  });
+
+  it('lays things on the floor, and redraws the whole level when it is revealed at once', () => {
+    const { state, container, view } = start(2, 1);
+    placeItem(state, 'inkOfMending', 3, 1);
+    const page = giveItem(state, 'pageOfContents');
+    view.draw(state);
+    expect(layerText(state, 'floor', 1).startsWith(' ..!')).toBe(true);
+    view.apply(state, step(state, { type: 'move', dx: 1, dy: 0 }));
+    view.apply(state, step(state, { type: 'pickUp' }));
+    expect(layerText(state, 'floor', 1).startsWith(' ...')).toBe(true);
+    expectInStep(container, state);
+
+    view.apply(state, step(state, { type: 'read', item: page.id }));
+    // The far side of the room, and the walled alcove, were never in sight.
+    expect(layerText(state, 'floor', 8).trim()).toHaveLength(22);
+    expect(layerText(state, 'floor', 6)).toContain('>');
+    expectInStep(container, state);
   });
 
   it('marks what is remembered but out of sight', () => {
@@ -171,11 +190,12 @@ describe('createCss3dView', () => {
   it('zooms by scaling the world it has already built, between a furthest and a nearest', () => {
     const { container, view } = startLarge();
     const built = container.querySelector('.nh-floor');
-    expect(zoomOf(container)).toBe(1);
-    view.zoomBy(2);
-    expect(zoomOf(container)).toBeCloseTo(1.44);
-    view.zoomBy(-1);
-    expect(zoomOf(container)).toBeCloseTo(1.2);
+    // It opens three steps closer than the size the level is laid out at.
+    expect(zoomOf(container)).toBeCloseTo(1.2 ** 3);
+    view.zoomBy(1);
+    expect(zoomOf(container)).toBeCloseTo(1.2 ** 4);
+    view.zoomBy(-2);
+    expect(zoomOf(container)).toBeCloseTo(1.2 ** 2);
 
     view.zoomBy(-40);
     const furthest = zoomOf(container);
@@ -210,9 +230,9 @@ describe('createCss3dView', () => {
 
   it('keeps its zoom from one level to the next', () => {
     const { state, container, view } = start(17, 6);
-    view.zoomBy(2);
+    view.zoomBy(-2);
     view.apply(state, step(state, { type: 'descend' }));
-    expect(zoomOf(container)).toBeCloseTo(1.44);
+    expect(zoomOf(container)).toBeCloseTo(1.2);
   });
 
   it('removes everything on destroy', () => {

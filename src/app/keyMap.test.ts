@@ -22,7 +22,10 @@ describe('keyOf', () => {
 
 describe('the key maps', () => {
   it('give every command a label and an engine command', () => {
-    expect(commandIds).toHaveLength(21);
+    expect(commandIds).toHaveLength(28);
+    expect(commandFor('pickUp')).toEqual({ type: 'pickUp' });
+    expect(commandFor('drink')).toBeUndefined();
+    expect(commandLabel('takeOff')).toBe('Take off');
     expect(commandFor('ascend')).toEqual({ type: 'ascend' });
     expect(commandFor('zoomIn')).toBeUndefined();
     expect(commandLabel('zoomOut')).toBe('Zoom out');
@@ -43,7 +46,10 @@ describe('the key maps', () => {
     expect(commandIdForKey(keyMap, 'Shift+Comma')).toBe('ascend');
     expect(commandIdForKey(keyMap, 'Equal')).toBe('zoomIn');
     expect(commandIdForKey(keyMap, 'NumpadSubtract')).toBe('zoomOut');
-    expect(commandIdForKey(keyMap, 'KeyQ')).toBeUndefined();
+    expect(commandIdForKey(keyMap, 'KeyQ')).toBe('drink');
+    expect(commandIdForKey(keyMap, 'Shift+KeyW')).toBe('wear');
+    expect(commandIdForKey(keyMap, 'Comma')).toBe('pickUp');
+    expect(commandIdForKey(keyMap, 'KeyZ')).toBeUndefined();
   });
 
   it('offer the vi keys as a preset', () => {

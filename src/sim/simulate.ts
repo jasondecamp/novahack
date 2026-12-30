@@ -1,6 +1,6 @@
 import { createGame, creatureKind, step } from '../engine';
 import type { Command, GameState } from '../engine';
-import { chooseCommand } from './bot';
+import { createBot } from './bot';
 
 export type RunOptions = {
   seed: number;
@@ -26,7 +26,7 @@ export type RunResult = {
 /** Plays one game to its end with a scripted player. */
 export const runGame = (
   { seed, goalDepth, maxCommands }: RunOptions,
-  choose: (state: GameState) => Command = chooseCommand,
+  choose: (state: GameState) => Command = createBot(),
 ): RunResult => {
   const state = createGame({ seed });
   let commands = 0;

@@ -1,3 +1,4 @@
+import type { CarriedItem, InkEffect, Item, ItemId, Lore, PageEffect } from './items';
 import type { RngState } from './rng';
 
 export type Terrain = 'floor' | 'wall' | 'stairsDown' | 'stairsUp';
@@ -36,10 +37,11 @@ export type Actor = {
   provoked: boolean;
 };
 
-/** A level the player has left, kept as it was, with the creatures still on it. */
+/** A level the player has left, kept as it was, with the creatures and things still on it. */
 export type Floor = {
   level: Level;
   actors: Actor[];
+  items: Item[];
 };
 
 /**
@@ -58,10 +60,21 @@ export type GameState = {
   level: Level;
   /** Everyone on that level, the player included. */
   actors: Actor[];
+  /** The things lying on that level. */
+  items: Item[];
+  /** What the player carries. */
+  inventory: CarriedItem[];
+  /** The ids of the items the player has in hand and on. */
+  equipped: { weapon?: number; armour?: number };
+  /** What the player knows of inks and pages. */
+  lore: Lore;
+  /** Passing states of the player, each by the game time at which it ends. */
+  effects: { quickUntil: number; slowUntil: number };
   /** The levels the player has left, by depth. Nothing on them moves until the player returns. */
   floors: Record<number, Floor>;
   playerId: number;
   nextActorId: number;
+  nextItemId: number;
   /** How many creatures the player has killed. */
   kills: number;
   /** Set when the run has ended, with the kind of creature that ended it. */
@@ -75,6 +88,14 @@ export type Command =
   /** Walk a step, or attack whoever stands there. */
   | { type: 'move'; dx: Step; dy: Step }
   | { type: 'dig'; dx: Step; dy: Step }
+  | { type: 'pickUp' }
+  /** The item commands name what they act on by its id. */
+  | { type: 'drop'; item: number }
+  | { type: 'drink'; item: number }
+  | { type: 'read'; item: number }
+  | { type: 'wield'; item: number }
+  | { type: 'wear'; item: number }
+  | { type: 'takeOff'; item: number }
   | { type: 'descend' }
   | { type: 'ascend' }
   | { type: 'wait' };
@@ -100,6 +121,22 @@ export type GameEvent =
     damage: number;
   }
   | { type: 'died'; actorId: number; kind: string; x: number; y: number }
+  | { type: 'pickedUp'; item: Item; letter: string; x: number; y: number }
+  | { type: 'dropped'; item: Item; x: number; y: number }
+  | { type: 'equipped'; item: Item; slot: 'weapon' | 'armour' }
+  | { type: 'unequipped'; item: Item; slot: 'weapon' | 'armour' }
+  /** A cursed thing would not come off. */
+  | { type: 'stuck'; item: Item }
+  /** An ink was drunk or a page read. `amount` is how much, where the effect has a size. */
+  | { type: 'used'; item: Item; effect: InkEffect | PageEffect; amount: number }
+  /** The player learned what a kind of ink or page is. */
+  | { type: 'identified'; kind: ItemId }
+  /** What the player knows of the whole level changed at once, not just what is in sight. */
+  | { type: 'levelRevealed' }
+  /** The player was moved without walking: `moved` says where from and to. */
+  | { type: 'whisked' }
+  /** A command that could not be carried out, and why. */
+  | { type: 'refused'; reason: 'nothingHere' | 'handsFull' | 'notCarried' | 'wrongKind' | 'noTool' | 'notWorn' }
   /** The player arrived on another level, which replaces the one in view. */
   | { type: 'arrived'; depth: number; from: 'above' | 'below' }
   /** The player asked for stairs that are not underfoot. */

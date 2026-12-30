@@ -9,6 +9,13 @@
   padding: tokens.$space-l;
 }
 
+.play {
+  display: flex;
+  align-items: flex-start;
+  gap: tokens.$space-m;
+  width: 100%;
+}
+
 .title {
   margin: 0;
   font-family: tokens.$font-map;

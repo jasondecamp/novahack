@@ -1,0 +1,96 @@
+import { inkColours, itemIds, itemKinds, pageHeadings } from './items';
+import type { Blessing, Item, ItemId, Lore } from './items';
+import { terrainAt } from './level';
+import { createStream, nextRandom, randomInt } from './rng';
+import type { RngState } from './rng';
+import type { Level } from './types';
+
+/** How many things a newly made level holds. */
+export const itemCount = (depth: number) => Math.min(10, 4 + Math.floor(depth / 2));
+
+const shuffled = <Value>(values: readonly Value[], rng: RngState) => {
+  const result = [...values];
+  for (let index = result.length - 1; index > 0; index -= 1) {
+    const other = randomInt(rng, 0, index + 1);
+    const held = result[index];
+    const swapped = result[other];
+    if (held != null && swapped != null) {
+      result[index] = swapped;
+      result[other] = held;
+    }
+  }
+  return result;
+};
+
+/**
+ * Deals this run's looks to its inks and pages: which colour is which ink,
+ * which heading which page. The seed alone decides, and nothing is known yet.
+ */
+export const createLore = (seed: number): Lore => {
+  const rng = createStream(seed, 'lore');
+  const colours = shuffled(inkColours, rng);
+  const headings = shuffled(pageHeadings, rng);
+  const looks: Lore['looks'] = {};
+  itemIds.filter((id) => itemKinds[id].class === 'ink').forEach((id, index) => {
+    looks[id] = colours[index];
+  });
+  itemIds.filter((id) => itemKinds[id].class === 'page').forEach((id, index) => {
+    looks[id] = headings[index];
+  });
+  return { looks, known: {} };
+};
+
+// One in ten things is blessed and three in twenty cursed.
+const rollBlessing = (rng: RngState): Blessing => {
+  const roll = nextRandom(rng);
+  if (roll < 0.1) return 'blessed';
+  return roll < 0.25 ? 'cursed' : 'uncursed';
+};
+
+// Most equipment is common. What isn't is likelier to be the worse for wear
+// near the surface and likelier to be fine work further in.
+const rollTier = (rng: RngState, depth: number) => {
+  if (nextRandom(rng) < 0.5) return 0;
+  const better = nextRandom(rng) < Math.min(0.75, 0.25 + depth * 0.05);
+  let steps = 1;
+  while (steps < 4 && nextRandom(rng) < 0.35) steps += 1;
+  return better ? steps : -steps;
+};
+
+/**
+ * Scatters things over a newly made level. What it holds follows from the
+ * seed and the depth alone. Ids are counted up from `firstId`.
+ */
+export const stockLevel = (seed: number, depth: number, level: Level, firstId: number): Item[] => {
+  const rng = createStream(seed, `items:${depth}`);
+  const kinds = itemIds.filter((id) => itemKinds[id].minDepth <= depth);
+  const total = kinds.reduce((sum, id) => sum + itemKinds[id].weight, 0);
+
+  const open: number[] = [];
+  for (let y = 0; y < level.height; y += 1) {
+    for (let x = 0; x < level.width; x += 1) {
+      if (terrainAt(level, x, y) === 'floor') open.push(y * level.width + x);
+    }
+  }
+
+  const items: Item[] = [];
+  for (let made = 0; made < itemCount(depth) && open.length > 0; made += 1) {
+    let roll = randomInt(rng, 0, total);
+    const kind: ItemId | undefined = kinds.find((id) => {
+      roll -= itemKinds[id].weight;
+      return roll < 0;
+    });
+    const tile = open[randomInt(rng, 0, open.length)];
+    if (kind == null || tile == null) continue;
+    const isEquipment = itemKinds[kind].class === 'weapon' || itemKinds[kind].class === 'armour';
+    items.push({
+      id: firstId + items.length,
+      kind,
+      tier: isEquipment ? rollTier(rng, depth) : 0,
+      blessing: rollBlessing(rng),
+      x: tile % level.width,
+      y: Math.floor(tile / level.width),
+    });
+  }
+  return items;
+};

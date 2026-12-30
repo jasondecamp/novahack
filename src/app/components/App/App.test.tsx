@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { StrictMode } from 'react';
 import { createGame, getPlayer, loadGame, saveGame } from '../../../engine';
 import type { GameState } from '../../../engine';
-import { addCreature, testRoom, withLevel } from '../../../test/withLevel';
+import { addCreature, giveItem, placeItem, testRoom, withLevel } from '../../../test/withLevel';
 import { App } from './App';
 
 const map = () => screen.getByRole('application', { name: 'Dungeon map' });
@@ -122,6 +122,74 @@ describe('App', () => {
     expect(statusValue('Health')).toBe('24 of 24');
     expect(screen.queryByText('You die.')).not.toBeInTheDocument();
     expect(map().querySelectorAll('.nh-player')).toHaveLength(1);
+  });
+
+  it('picks things up, shows them in the inventory, and uses them by verb and letter', async () => {
+    const user = userEvent.setup();
+    const state = withLevel(createGame({ seed: 5 }), testRoom, 1, 1);
+    placeItem(state, 'ruler', 1, 1);
+    giveItem(state, 'inkOfMending');
+    getPlayer(state).hp = 10;
+    const colour = state.lore.looks.inkOfMending;
+    render(<App game={state} newSeed={newSeed} />);
+    const inventory = screen.getByRole('region', { name: 'Inventory' });
+    expect(inventory).toHaveTextContent(`vial of ${colour} ink`);
+
+    await user.click(map());
+    await user.keyboard('[Comma]');
+    expect(screen.getByText('You pick up the ruler (b).')).toBeInTheDocument();
+    expect(inventory).toHaveTextContent('ruler');
+
+    // Wield asks which, offering only what can be wielded.
+    await user.keyboard('w');
+    expect(screen.getByRole('status')).toHaveTextContent('Wield which? b ruler. Escape to cancel.');
+    await user.keyboard('b');
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(inventory).toHaveTextContent('ruler (in hand)');
+
+    await user.keyboard('q');
+    expect(screen.getByRole('status')).toHaveTextContent(`Drink which? a vial of ${colour} ink.`);
+    await user.keyboard('a');
+    expect(screen.getByText('That was an ink of mending.')).toBeInTheDocument();
+    expect(statusValue('Health')).toBe('18 of 24');
+    expect(inventory).not.toHaveTextContent('ink');
+  });
+
+  it('lets a waiting verb go on Escape or a wrong letter, and says so when there is nothing for it', async () => {
+    const user = userEvent.setup();
+    const state = withLevel(createGame({ seed: 5 }), testRoom, 1, 1);
+    giveItem(state, 'ruler');
+    render(<App game={state} newSeed={newSeed} />);
+    await user.click(map());
+
+    await user.keyboard('w{Escape}');
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    await user.keyboard('wz');
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Inventory' })).not.toHaveTextContent('in hand');
+    expect(statusValue('Time')).toBe('0');
+
+    await user.keyboard('q');
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.getByText('You have nothing to drink.')).toBeInTheDocument();
+  });
+
+  it('offers, on choosing a thing in the inventory, what can be done with it', async () => {
+    const user = userEvent.setup();
+    const state = withLevel(createGame({ seed: 5 }), testRoom, 1, 1);
+    giveItem(state, 'dustJacket', { tier: 2 });
+    render(<App game={state} newSeed={newSeed} />);
+
+    await user.click(screen.getByRole('button', { name: /rare dust jacket/ }));
+    expect(screen.queryByRole('button', { name: 'Drink rare dust jacket' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Wear rare dust jacket' }));
+    expect(screen.getByText('You put on the rare dust jacket.')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /rare dust jacket \(worn\)/ }));
+    expect(screen.queryByRole('button', { name: 'Wear rare dust jacket' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Drop rare dust jacket' }));
+    expect(screen.getByText('You drop the rare dust jacket.')).toBeInTheDocument();
+    expect(screen.getByText('Nothing.')).toBeInTheDocument();
   });
 
   it('keeps the run when the page is put away, so it can be carried on', async () => {

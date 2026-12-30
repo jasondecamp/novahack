@@ -20,8 +20,17 @@ export type CommandId =
   | 'wait'
   | 'descend'
   | 'ascend'
+  | 'pickUp'
+  | ItemVerb
   | 'zoomIn'
   | 'zoomOut';
+
+/** The commands that act on something carried, and so need to be told which. */
+export type ItemVerb = 'drop' | 'drink' | 'read' | 'wield' | 'wear' | 'takeOff';
+
+export const itemVerbs: readonly ItemVerb[] = ['drink', 'read', 'wield', 'wear', 'takeOff', 'drop'];
+
+export const isItemVerb = (id: CommandId): id is ItemVerb => (itemVerbs as readonly string[]).includes(id);
 
 /**
  * Which keys mean which command. A key is a `KeyboardEvent.code`, with
@@ -38,9 +47,20 @@ export const commandIds: readonly CommandId[] = [
   'wait',
   'descend',
   'ascend',
+  'pickUp',
+  ...itemVerbs,
   'zoomIn',
   'zoomOut',
 ];
+
+const verbLabels: Record<ItemVerb, string> = {
+  drop: 'Drop',
+  drink: 'Drink',
+  read: 'Read',
+  wield: 'Wield',
+  wear: 'Wear',
+  takeOff: 'Take off',
+};
 
 const directionLabels: Record<Direction, string> = {
   North: 'north',
@@ -59,6 +79,8 @@ export const commandLabel = (id: CommandId) => {
   if (id === 'ascend') return 'Go up stairs';
   if (id === 'zoomIn') return 'Zoom in';
   if (id === 'zoomOut') return 'Zoom out';
+  if (id === 'pickUp') return 'Pick up';
+  if (isItemVerb(id)) return verbLabels[id];
   const dig = id.startsWith('dig');
   const name = id.slice(dig ? 'dig'.length : 'move'.length) as Direction;
   return `${dig ? 'Dig' : 'Move'} ${directionLabels[name]}`;
@@ -72,7 +94,9 @@ export const commandFor = (id: CommandId): Command | undefined => {
   if (id === 'wait') return { type: 'wait' };
   if (id === 'descend') return { type: 'descend' };
   if (id === 'ascend') return { type: 'ascend' };
-  if (id === 'zoomIn' || id === 'zoomOut') return undefined;
+  if (id === 'pickUp') return { type: 'pickUp' };
+  // Zooming is the shell's own business, and an item verb has to be told which item first.
+  if (id === 'zoomIn' || id === 'zoomOut' || isItemVerb(id)) return undefined;
   const type = id.startsWith('dig') ? 'dig' : 'move';
   const direction = directions[id.slice(type.length) as Direction];
   return { type, ...direction };
@@ -83,6 +107,13 @@ const build = (keys: Record<Direction, string[]>, wait: string[]): KeyMap => {
     wait,
     descend: ['Shift+Period'],
     ascend: ['Shift+Comma'],
+    pickUp: ['Comma'],
+    drink: ['KeyQ'],
+    read: ['KeyR'],
+    wield: ['KeyW'],
+    wear: ['Shift+KeyW'],
+    takeOff: ['Shift+KeyT'],
+    drop: ['KeyD'],
     zoomIn: ['Equal', 'NumpadAdd'],
     zoomOut: ['Minus', 'NumpadSubtract'],
   } as KeyMap;

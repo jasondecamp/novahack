@@ -1,14 +1,15 @@
 import classNames from 'classnames';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { createCss3dView } from '../../../render/css3d/createCss3dView';
 import type { Css3dOptions, Css3dView } from '../../../render/css3d/createCss3dView';
 import { createTextView } from '../../../render/text/createTextView';
 import type { View } from '../../../render/view';
 import type { DisplaySettings } from '../../display';
-import { useGameStore } from '../../GameContext';
-import { commandFor, commandIdForKey, keyOf } from '../../keyMap';
-import type { KeyMap } from '../../keyMap';
+import { useGameSnapshot, useGameStore } from '../../GameContext';
+import { verbApplies, verbCommand, verbNothing, verbQuestion } from '../../itemVerbs';
+import { commandFor, commandIdForKey, isItemVerb, keyOf } from '../../keyMap';
+import type { ItemVerb, KeyMap } from '../../keyMap';
 import { ringColours, roleColours } from '../../palette';
 import { raceGlyphs } from '../../races';
 import styles from './MapView.module.scss';
@@ -41,6 +42,9 @@ const visionMatrices = {
  */
 export const MapView = ({ keyMap, display }: MapViewProps) => {
   const store = useGameStore();
+  const { inventory } = useGameSnapshot();
+  // A verb that has been asked for and is waiting to be told which item.
+  const [asking, setAsking] = useState<ItemVerb | null>(null);
   const container = useRef<HTMLDivElement>(null);
   const css3d = useRef<Css3dView | null>(null);
   const options = useRef(display);
@@ -68,7 +72,21 @@ export const MapView = ({ keyMap, display }: MapViewProps) => {
     };
   }, [store, renderer]);
 
+  const choices = asking == null ? [] : inventory.filter((item) => verbApplies(asking, item));
+
   const handleKeyDown = (event: KeyboardEvent) => {
+    // While a verb waits, the next key is the letter of the item it is for,
+    // whatever that key is bound to otherwise. Escape, or any key that is
+    // not one of the letters on offer, lets the verb go.
+    if (asking != null) {
+      if (keyOf(event) == null) return;
+      event.preventDefault();
+      const item = choices.find((choice) => choice.letter === event.key);
+      if (item != null) store.dispatch(verbCommand(asking, item));
+      setAsking(null);
+      return;
+    }
+
     const key = keyOf(event);
     const id = key == null ? undefined : commandIdForKey(keyMap, key);
     if (id == null) return;
@@ -77,6 +95,10 @@ export const MapView = ({ keyMap, display }: MapViewProps) => {
     if (command != null) store.dispatch(command);
     else if (id === 'zoomIn') css3d.current?.zoomBy(1);
     else if (id === 'zoomOut') css3d.current?.zoomBy(-1);
+    else if (isItemVerb(id)) {
+      if (inventory.some((item) => verbApplies(id, item))) setAsking(id);
+      else store.say(verbNothing[id]);
+    }
   };
 
   return (
@@ -96,7 +118,13 @@ export const MapView = ({ keyMap, display }: MapViewProps) => {
           aria-label='Dungeon map'
           tabIndex={0}
           onKeyDown={handleKeyDown}
+          onBlur={() => setAsking(null)}
         />
+        {asking != null && (
+          <p className={styles.asking} role='status'>
+            {verbQuestion[asking]} {choices.map((choice) => `${choice.letter} ${choice.name}`).join(', ')}. Escape to cancel.
+          </p>
+        )}
         {renderer === '3d' && (
           <div className={styles.zoom}>
             <button type='button' aria-label='Zoom out' onClick={() => css3d.current?.zoomBy(-1)}>−</button>

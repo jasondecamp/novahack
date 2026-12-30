@@ -2,7 +2,21 @@
 
 .frame {
   position: relative;
-  width: 100%;
+  flex: 1;
+  min-width: 0;
+}
+
+.asking {
+  position: absolute;
+  left: tokens.$space-s;
+  bottom: tokens.$space-s;
+  margin: 0;
+  padding: tokens.$space-xs tokens.$space-s;
+  border: 1px solid tokens.$color-rule;
+  border-radius: tokens.$radius;
+  background: tokens.$color-paper;
+  font-family: tokens.$font-map;
+  font-size: tokens.$font-size-s;
 }
 
 .zoom {

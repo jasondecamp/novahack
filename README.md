@@ -13,7 +13,7 @@ pnpm install   # Node 24, pnpm 12
 pnpm dev       # http://localhost:5319
 ```
 
-Click the map, then move with the arrow keys or the number pad. Hold Shift with a direction to dig, press the period to wait, and press `>` or `<` on the stairs to go down or up. Walk into a creature to attack it. Your run is kept when you close the page and carried on when you come back. Every key can be rebound under "Key bindings", which also offers the vi keys. Add `?seed=<number>` to the address to replay a game.
+Click the map, then move with the arrow keys or the number pad. Hold Shift with a direction to dig, press the period to wait, and press `>` or `<` on the stairs to go down or up. Walk into a creature to attack it. Pick things up with the comma; `w` wields, `W` wears, `T` takes off, `q` drinks, `r` reads and `d` drops, each asking which thing by its letter. Your run is kept when you close the page and carried on when you come back. Every key can be rebound under "Key bindings", which also offers the vi keys. Add `?seed=<number>` to the address to replay a game.
 
 `pnpm lint`, `pnpm typecheck`, `pnpm test`, and `pnpm build` check and build it. `pnpm sim` plays many games with a scripted player and reports how they went.
 

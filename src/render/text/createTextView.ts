@@ -51,7 +51,7 @@ export const createTextView = (container: HTMLElement, { rememberedClass }: Text
     }
     // Sight reaches across rows, so a change of sight checks every row; each
     // is rewritten only if what it shows has changed.
-    if (events.some((event) => event.type === 'sightChanged')) {
+    if (events.some((event) => event.type === 'sightChanged' || event.type === 'levelRevealed')) {
       rows.forEach((_, y) => write(state, y));
       return;
     }
@@ -60,7 +60,10 @@ export const createTextView = (container: HTMLElement, { rememberedClass }: Text
       if (event.type === 'moved') {
         write(state, event.fromY);
         write(state, event.toY);
-      } else if (event.type === 'terrainChanged' || event.type === 'died') {
+      } else if (
+        event.type === 'terrainChanged' || event.type === 'died' ||
+        event.type === 'pickedUp' || event.type === 'dropped'
+      ) {
         write(state, event.y);
       }
     });

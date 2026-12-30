@@ -1,5 +1,5 @@
 import { createGame, step } from '../../engine';
-import { testRoom, withLevel } from '../../test/withLevel';
+import { giveItem, placeItem, testRoom, withLevel } from '../../test/withLevel';
 import { createTextView } from './createTextView';
 import { renderText } from './renderText';
 
@@ -21,9 +21,25 @@ describe('createTextView', () => {
 
   it('keeps up with the game from its events alone', () => {
     const { state, container, view } = start();
+    giveItem(state, 'eraser');
     view.apply(state, step(state, { type: 'dig', dx: 1, dy: 0 }));
     view.apply(state, step(state, { type: 'move', dx: 1, dy: 0 }));
     view.apply(state, step(state, { type: 'move', dx: -1, dy: 1 }));
+    expect(rowsOf(container)).toEqual(renderText(state));
+  });
+
+  it('shows a thing lying on the floor until it is picked up, and again when it is dropped', () => {
+    const { state, container, view } = start(2, 1);
+    const page = placeItem(state, 'blankPage', 3, 1);
+    view.draw(state);
+    expect(rowsOf(container)[1]?.startsWith('#.@?')).toBe(true);
+    view.apply(state, step(state, { type: 'move', dx: 1, dy: 0 }));
+    view.apply(state, step(state, { type: 'pickUp' }));
+    view.apply(state, step(state, { type: 'move', dx: -1, dy: 0 }));
+    expect(rowsOf(container)[1]?.startsWith('#.@.')).toBe(true);
+    view.apply(state, step(state, { type: 'drop', item: page.id }));
+    view.apply(state, step(state, { type: 'move', dx: 1, dy: 0 }));
+    expect(rowsOf(container)[1]?.startsWith('#.?@')).toBe(true);
     expect(rowsOf(container)).toEqual(renderText(state));
   });
 

@@ -57,6 +57,8 @@ const glyphSize = 22;
 const largestGlyph = 56;
 /** Each step of zoom changes the size by this much. */
 const zoomStep = 1.2;
+/** The view opens this many steps closer than the size the level is laid out at. */
+const openingSteps = 3;
 
 const layers: readonly Layer[] = ['floor', 'top', 'face'];
 
@@ -78,7 +80,7 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
   let tileDepth = 0;
   let wallHeight = 0;
   // How much the world is scaled: 1 is the size it is laid out at.
-  let zoom = 1;
+  let zoom = zoomStep ** openingSteps;
   let stageWidth = 0;
 
   const stage = document.createElement('div');
@@ -291,7 +293,10 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
       draw(state);
       return;
     }
-    if (events.some((event) => event.type === 'sightChanged')) {
+    if (events.some((event) => event.type === 'levelRevealed')) {
+      for (let y = 0; y < state.level.height; y += 1) write(state, y);
+      for (let boundary = 1; boundary < state.level.width; boundary += 1) writeSide(state, boundary);
+    } else if (events.some((event) => event.type === 'sightChanged')) {
       // Sight changes only within its radius of where the player stood and
       // stands, so only the rows and strips in that reach are checked.
       const player = getPlayer(state);
@@ -313,6 +318,7 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
     } else {
       // A wall's face belongs to the row above the ground it stands over.
       events.forEach((event) => {
+        if (event.type === 'pickedUp' || event.type === 'dropped') write(state, event.y);
         if (event.type !== 'terrainChanged') return;
         write(state, event.y - 1);
         write(state, event.y);
@@ -321,7 +327,8 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
         writeSide(state, event.x + 1);
       });
     }
-    if (events.some((event) => event.type === 'moved' || event.type === 'died' || event.type === 'sightChanged')) {
+    if (events.some((event) =>
+      event.type === 'moved' || event.type === 'died' || event.type === 'sightChanged' || event.type === 'levelRevealed')) {
       syncActors(state);
       aim(state);
     }
