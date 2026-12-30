@@ -1,5 +1,5 @@
-import { creatureKinds, getPlayer, parseLevel, refreshSight } from '../engine';
-import type { Actor, CreatureId, GameState } from '../engine';
+import { creatureKinds, getPlayer, itemLetters, parseLevel, refreshSight } from '../engine';
+import type { Actor, Blessing, CarriedItem, CreatureId, GameState, Item, ItemId } from '../engine';
 
 /** A plain room for tests that need to know exactly where the walls are. */
 export const testRoom: readonly string[] = [
@@ -15,11 +15,12 @@ export const testRoom: readonly string[] = [
   '########################',
 ];
 
-/** Swaps the game's level for one drawn in text, with the player at `x`, `y` and nobody else on it. */
+/** Swaps the game's level for one drawn in text, with the player at `x`, `y` and nobody and nothing else on it. */
 export const withLevel = (state: GameState, rows: readonly string[], x: number, y: number) => {
   state.level = parseLevel(rows);
   const player = getPlayer(state);
   state.actors = [player];
+  state.items = [];
   player.x = x;
   player.y = y;
   refreshSight(state);
@@ -44,4 +45,28 @@ export const addCreature = (state: GameState, kind: CreatureId, x: number, y: nu
   state.nextActorId += 1;
   state.actors.push(creature);
   return creature;
+};
+
+type ItemOptions = { tier?: number; blessing?: Blessing };
+
+const makeItem = (state: GameState, kind: ItemId, x: number, y: number, { tier = 0, blessing = 'uncursed' }: ItemOptions): Item => {
+  const item: Item = { id: state.nextItemId, kind, tier, blessing, x, y };
+  state.nextItemId += 1;
+  return item;
+};
+
+/** Lays a thing on the level and returns it. */
+export const placeItem = (state: GameState, kind: ItemId, x: number, y: number, options: ItemOptions = {}): Item => {
+  const item = makeItem(state, kind, x, y, options);
+  state.items.push(item);
+  return item;
+};
+
+/** Puts a thing in the player's pack, under the next free letter, and returns it. */
+export const giveItem = (state: GameState, kind: ItemId, options: ItemOptions = {}): CarriedItem => {
+  const player = getPlayer(state);
+  const letter = [...itemLetters].find((free) => !state.inventory.some((held) => held.letter === free)) ?? '?';
+  const item: CarriedItem = { ...makeItem(state, kind, player.x, player.y, options), letter };
+  state.inventory.push(item);
+  return item;
 };

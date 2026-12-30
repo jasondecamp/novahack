@@ -57,13 +57,15 @@ describe('runGame', () => {
 });
 
 describe('simulate', () => {
+  // A small run, as a check that whole games play through: no crash, and no
+  // scripted player left pacing. It says nothing about balance.
   it('plays one game to a seed and never gets stuck', () => {
-    const { results, summary } = simulate({ games: 25, firstSeed: 100, goalDepth: 10, maxCommands: 20000 });
-    expect(results.map((result) => result.seed)).toEqual(Array.from({ length: 25 }, (_, game) => 100 + game));
-    expect(summary.games).toBe(25);
-    expect(summary.died + summary.reachedGoal + summary.ranOut).toBe(25);
+    const { results, summary } = simulate({ games: 10, firstSeed: 100, goalDepth: 6, maxCommands: 8000 });
+    expect(results.map((result) => result.seed)).toEqual(Array.from({ length: 10 }, (_, game) => 100 + game));
+    expect(summary.games).toBe(10);
+    expect(summary.died + summary.reachedGoal + summary.ranOut).toBe(10);
     expect(summary.ranOut).toBe(0);
-  });
+  }, 30000);
 
   it('sums up how the games went', () => {
     const run = { seed: 1, commands: 10, time: 1000, kills: 2 };

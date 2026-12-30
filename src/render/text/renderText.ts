@@ -1,23 +1,50 @@
-import { isSeen, isVisible, terrainAt } from '../../engine';
+import { getPlayer, isSeen, isVisible, itemGlyphs, itemKinds, terrainAt } from '../../engine';
 import type { GameState, Terrain } from '../../engine';
 
 const terrainGlyph: Record<Terrain, string> = { wall: '#', floor: '.', stairsDown: '>', stairsUp: '<' };
+
+/** The character for the topmost thing lying on a tile, if anything lies there. */
+export const itemGlyphAt = (state: GameState, x: number, y: number) => {
+  let glyph: string | undefined;
+  state.items.forEach((item) => {
+    if (item.x === x && item.y === y) glyph = itemGlyphs[itemKinds[item.kind].class];
+  });
+  return glyph;
+};
+
+/**
+ * What the player knows of a tile. When the run is over the whole level is
+ * laid bare, and all of it but the tile the player died on is as faint as a
+ * memory: `known` everywhere, `lit` only there.
+ */
+export const knowledgeOf = (state: GameState, x: number, y: number) => {
+  const inSight = isVisible(state.level, x, y);
+  const seen = inSight || isSeen(state.level, x, y);
+  if (state.over == null) return { known: seen, lit: inSight, over: false, was: undefined };
+  const player = getPlayer(state);
+  // What the player knew of the tile when they died, for a view that shows the change.
+  let was: 'inSight' | 'remembered' | 'unknown' = 'unknown';
+  if (inSight) was = 'inSight';
+  else if (seen) was = 'remembered';
+  return { known: true, lit: player.x === x && player.y === y, over: true, was };
+};
 
 /** A stretch of a row that is all in sight, or all remembered. */
 export type Run = { text: string; lit: boolean };
 
 /**
  * One row of the level, as the player knows it. What they have never seen is
- * blank; what they remember shows its terrain; actors show only in sight.
+ * blank; what they remember shows its terrain and what lay on it; actors
+ * show only in sight. Once the run is over, everything shows.
  */
 export const renderRuns = (state: GameState, y: number): Run[] => {
   const runs: Run[] = [];
   for (let x = 0; x < state.level.width; x += 1) {
-    const lit = isVisible(state.level, x, y);
+    const { known, lit, over } = knowledgeOf(state, x, y);
     let glyph = ' ';
-    if (lit || isSeen(state.level, x, y)) {
-      const actor = lit ? state.actors.find((candidate) => candidate.x === x && candidate.y === y) : undefined;
-      glyph = actor?.glyph ?? terrainGlyph[terrainAt(state.level, x, y)];
+    if (known) {
+      const actor = lit || over ? state.actors.find((candidate) => candidate.x === x && candidate.y === y) : undefined;
+      glyph = actor?.glyph ?? itemGlyphAt(state, x, y) ?? terrainGlyph[terrainAt(state.level, x, y)];
     }
     const last = runs[runs.length - 1];
     if (last != null && last.lit === lit) last.text += glyph;

@@ -1,0 +1,105 @@
+import { creatureKind, describeItem, getPlayer, isSeen, isVisible, itemKinds, terrainAt, tierName } from '../engine';
+import type { CarriedItem, GameState, Item, Terrain } from '../engine';
+
+/** What the player learns on looking closely at something: a name, and what there is to say. */
+export type Inspection = {
+  title: string;
+  lines: string[];
+};
+
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+const article = (name: string) => `${/^[aeiou]/i.test(name) ? 'an' : 'a'} ${name}`;
+
+const terrainNotes: Record<Terrain, [title: string, note: string]> = {
+  floor: ['Floor', 'Bare floor.'],
+  wall: ['Wall', 'A wall. With the right tool it could be rubbed out.'],
+  stairsDown: ['Stairs down', 'Stairs leading further in.'],
+  stairsUp: ['Stairs up', 'Stairs leading back the way you came.'],
+};
+
+// What there is to say about a thing, as far as the player knows it.
+const itemLines = (state: GameState, item: Item): string[] => {
+  const kind = itemKinds[item.kind];
+  const lines: string[] = [];
+  if (kind.class === 'weapon') {
+    lines.push(kind.description);
+    lines.push(`A weapon of ${tierName(item.tier)} quality. It does ${Math.max(1, kind.damage[0] + item.tier)} to ${Math.max(1, kind.damage[1] + item.tier)} when it hits.`);
+  } else if (kind.class === 'armour') {
+    lines.push(kind.description);
+    lines.push(`Armour of ${tierName(item.tier)} quality. It turns aside about ${Math.max(0, kind.evasion + item.tier) * 5} blows in a hundred.`);
+  } else if (kind.class === 'tool') {
+    lines.push(kind.description);
+  } else if (state.lore.known[item.kind] === true) {
+    lines.push(kind.description);
+  } else {
+    lines.push(kind.class === 'ink'
+      ? 'An ink you have not tried. Drinking it is the way to find out what it does.'
+      : 'A page you have not read. Reading it is the way to find out what it does.');
+  }
+  lines.push('You cannot tell whether it is blessed or cursed.');
+  return lines;
+};
+
+/** A thing the player carries, looked at closely. */
+export const inspectCarried = (state: GameState, item: CarriedItem): Inspection => {
+  const lines = itemLines(state, item);
+  if (state.equipped.weapon === item.id) lines.push('You have it in hand.');
+  if (state.equipped.armour === item.id) lines.push('You are wearing it.');
+  return { title: capital(describeItem(item, state.lore)), lines };
+};
+
+/**
+ * A tile of the level, looked at from where the player stands. What is in
+ * sight is described as it is; what is only remembered, as it was; and what
+ * has never been seen, not at all.
+ */
+export const inspectTile = (state: GameState, x: number, y: number): Inspection => {
+  const { level } = state;
+  if (!isSeen(level, x, y) && !isVisible(level, x, y)) {
+    return { title: 'Unknown', lines: ['You have not seen this place.'] };
+  }
+  const inSight = isVisible(level, x, y);
+  const [terrainTitle, terrainNote] = terrainNotes[terrainAt(level, x, y)];
+  const here = state.items.filter((item) => item.x === x && item.y === y);
+  const lines: string[] = [];
+  let title = terrainTitle;
+
+  const actor = inSight ? state.actors.find((candidate) => candidate.x === x && candidate.y === y) : undefined;
+  if (actor != null && actor.id === state.playerId) {
+    title = 'You';
+    const player = getPlayer(state);
+    lines.push(`Yourself, with ${Math.max(0, player.hp)} of ${player.maxHp} health.`);
+  } else if (actor != null) {
+    const kind = creatureKind(actor.kind);
+    title = capital(kind?.name ?? 'something');
+    lines.push(kind?.description ?? 'You are not sure what it is.');
+    const share = actor.hp / actor.maxHp;
+    lines.push(share >= 1 ? 'It is unhurt.' : share > 0.5 ? 'It is hurt.' : 'It is badly hurt.');
+  }
+
+  // The topmost thing is the one a tile shows, so it is the one described in full.
+  const top = here[here.length - 1];
+  if (top != null) {
+    if (actor == null) {
+      title = capital(describeItem(top, state.lore));
+      lines.push(...itemLines(state, top));
+    } else {
+      lines.push(`${capital(article(describeItem(top, state.lore)))} lies here.`);
+    }
+    here.slice(0, -1).reverse().forEach((item) => lines.push(`Under it: ${article(describeItem(item, state.lore))}.`));
+  }
+
+  if (actor == null && top == null) lines.push(terrainNote);
+  else if (terrainTitle !== 'Floor') lines.push(terrainNote);
+  if (!inSight) lines.push('This is as you remember it; you cannot see it from here.');
+  return { title, lines };
+};
+
+/** What the player notices lying where they have just stepped, or nothing if the floor is bare. */
+export const seenHere = (state: GameState): string | undefined => {
+  const player = getPlayer(state);
+  const here = state.items.filter((item) => item.x === player.x && item.y === player.y);
+  if (here.length === 0) return undefined;
+  const names = here.map((item) => article(describeItem(item, state.lore))).reverse();
+  return names.length === 1 ? `You see here ${names[0]}.` : `You see here: ${names.join(', ')}.`;
+};

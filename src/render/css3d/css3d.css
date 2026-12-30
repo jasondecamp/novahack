@@ -42,6 +42,7 @@
 .nh-plane,
 .nh-strip,
 .nh-side,
+.nh-cursor,
 .nh-actor,
 .nh-ring {
   position: absolute;
@@ -85,7 +86,9 @@
 }
 
 .nh-side .nh-lit::before,
-.nh-side .nh-remembered::before {
+.nh-side .nh-remembered::before,
+.nh-side .nh-dimmed::before,
+.nh-side .nh-revealed::before {
   content: '';
   position: absolute;
   z-index: -1;
@@ -96,12 +99,42 @@
   background: var(--nh-wall-side);
 }
 
-.nh-side .nh-remembered::before {
+.nh-side .nh-remembered::before,
+.nh-side .nh-dimmed::before,
+.nh-side .nh-revealed::before {
   background: var(--nh-wall-remembered);
 }
 
-.nh-remembered {
+.nh-remembered,
+.nh-dimmed,
+.nh-revealed {
   color: var(--nh-ink-faint);
+}
+
+/* Death. What was in sight loses its ink, and what was never found is
+   written in, each stretch a little later the further it is from where the
+   player fell: the view sets that delay on the stretch. */
+.nh-dimmed {
+  animation-name: nh-drain;
+  animation-duration: 1.2s;
+  animation-timing-function: ease-out;
+  animation-fill-mode: backwards;
+}
+
+.nh-revealed,
+.nh-faint {
+  animation-name: nh-write-in;
+  animation-duration: 0.9s;
+  animation-timing-function: ease-out;
+  animation-fill-mode: backwards;
+}
+
+@keyframes nh-drain {
+  from { color: var(--nh-ink); }
+}
+
+@keyframes nh-write-in {
+  from { opacity: 0; }
 }
 
 .nh-top .nh-lit {
@@ -113,8 +146,23 @@
 }
 
 .nh-top .nh-remembered,
-.nh-strip .nh-remembered {
+.nh-top .nh-dimmed,
+.nh-top .nh-revealed,
+.nh-strip .nh-remembered,
+.nh-strip .nh-dimmed,
+.nh-strip .nh-revealed {
   background: var(--nh-wall-remembered);
+}
+
+/* The tile being looked at. */
+.nh-cursor {
+  box-sizing: border-box;
+  border: 0.1em solid var(--nh-ink);
+  pointer-events: none;
+}
+
+.nh-cursor[hidden] {
+  display: none;
 }
 
 /* An actor is a letter standing on its tile, turned to face the camera. */
@@ -130,6 +178,97 @@
   font-weight: 700;
   -webkit-text-stroke-width: 0.09em;
   paint-order: stroke fill;
+}
+
+/* The player's death. Their letter spins where it stands, shrinks as it
+   spins, and is gone in a burst of short strokes. The ring of light fades.
+   When everything else has finished, a dagger drops onto the spot. */
+.nh-dying {
+  display: inline-block;
+  animation-name: nh-spin-out;
+  animation-duration: 1.2s;
+  animation-timing-function: ease-in;
+  animation-fill-mode: forwards;
+}
+
+@keyframes nh-spin-out {
+  0% { transform: rotateY(0) scale(1); }
+  45% { transform: rotateY(720deg) scale(1); }
+  100% { transform: rotateY(1980deg) scale(0); }
+}
+
+.nh-burst,
+.nh-grave {
+  position: absolute;
+  left: 0;
+  top: 0;
+  text-align: center;
+  transform-origin: 50% 100%;
+  pointer-events: none;
+}
+
+.nh-burst i {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0.12em;
+  height: 0.6em;
+  margin: -0.3em 0 0 -0.06em;
+  background: var(--nh-ink);
+  opacity: 0;
+  animation-name: nh-burst;
+  animation-duration: 0.5s;
+  animation-delay: 1.15s;
+  animation-timing-function: ease-out;
+}
+
+@keyframes nh-burst {
+  0% { opacity: 1; transform: rotate(var(--nh-angle)) translateY(-0.1em) scaleY(0.3); }
+  100% { opacity: 0; transform: rotate(var(--nh-angle)) translateY(-1.7em) scaleY(1); }
+}
+
+/* The dagger falls from above the floor, once the letter and its burst are
+   gone, and settles with a small bounce. */
+.nh-grave {
+  font-weight: 700;
+  animation-name: nh-drop;
+  animation-duration: 0.6s;
+  animation-delay: 1.7s;
+  animation-timing-function: ease-in;
+  animation-fill-mode: backwards;
+}
+
+@keyframes nh-drop {
+  0% { translate: 0 0 12em; opacity: 0; }
+  20% { opacity: 1; }
+  70% { translate: 0 0 0; }
+  85% { translate: 0 0 0.3em; }
+  100% { translate: 0 0 0; }
+}
+
+.nh-ring.nh-out {
+  opacity: 0;
+  animation-name: none;
+  transition-duration: 1s;
+  transition-property: opacity;
+}
+
+.nh-faint {
+  color: var(--nh-ink-faint);
+}
+
+/* A death that is drawn after the fact shows how it ended, without replaying it. */
+.nh-settled .nh-dying {
+  visibility: hidden;
+}
+
+.nh-settled .nh-dying,
+.nh-settled .nh-burst i,
+.nh-settled .nh-grave,
+.nh-settled .nh-dimmed,
+.nh-settled .nh-revealed,
+.nh-settled .nh-faint {
+  animation-name: none;
 }
 
 /* An invisible player is hidden entirely; the ring is all that shows. */
@@ -165,7 +304,17 @@
     transition-duration: 0s;
   }
 
-  .nh-ring {
+  .nh-ring,
+  .nh-dimmed,
+  .nh-revealed,
+  .nh-faint,
+  .nh-burst i,
+  .nh-grave {
+    animation-name: none;
+  }
+
+  .nh-dying {
+    visibility: hidden;
     animation-name: none;
   }
 }

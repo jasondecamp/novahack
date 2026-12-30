@@ -7,11 +7,11 @@ export type RngState = { state: number };
 /**
  * Independent streams drawn from one seed, so that using more randomness for
  * one purpose never shifts another. A stream is named for its purpose:
- * `layout:3` builds level 3 and `content:3` fills it, and nothing else draws
- * from either, so a level is the same whenever and however it is reached.
+ * `layout:3` builds level 3, `content:3` puts creatures on it and `items:3`
+ * things, and nothing else draws from any of them, so a level is the same whenever and however it is reached.
  * `play` decides what happens during the run: who hits, who wanders where.
  */
-export type StreamName = 'play' | `layout:${number}` | `content:${number}`;
+export type StreamName = 'play' | 'lore' | `layout:${number}` | `content:${number}` | `items:${number}`;
 
 // FNV-1a over the stream's name, folded into the seed.
 const hashName = (seed: number, name: string) => {

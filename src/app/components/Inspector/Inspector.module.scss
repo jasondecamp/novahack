@@ -1,0 +1,34 @@
+@use '../../styles/tokens';
+
+.inspector {
+  display: flex;
+  flex-direction: column;
+  gap: tokens.$space-s;
+  padding: tokens.$space-m;
+  border: 1px solid tokens.$color-rule;
+  border-radius: tokens.$radius;
+  font-size: tokens.$font-size-s;
+}
+
+.heading {
+  margin: 0;
+  color: tokens.$color-ink-muted;
+  font-family: tokens.$font-map;
+  font-size: tokens.$font-size-s;
+  font-weight: 400;
+}
+
+.title {
+  margin: 0;
+  font-family: tokens.$font-map;
+  font-size: tokens.$font-size-m;
+}
+
+.line,
+.empty {
+  margin: 0;
+}
+
+.empty {
+  color: tokens.$color-ink-faint;
+}

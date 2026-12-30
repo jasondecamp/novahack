@@ -47,6 +47,11 @@ const tilt = 35;
  * edge, and it is foreshortened by only an eighth.
  */
 const lean = 65;
+/**
+ * How far forward of the middle of its tile the dagger stands, in tiles, so
+ * that its point comes down on the dot the floor is drawn with.
+ */
+const graveForward = 0.3;
 /** A level fits the stage when it fills this share of its width; the rest allows for perspective. */
 const fit = 0.86;
 /**
@@ -57,6 +62,8 @@ const glyphSize = 22;
 const largestGlyph = 56;
 /** Each step of zoom changes the size by this much. */
 const zoomStep = 1.2;
+/** The view opens this many steps closer than the size the level is laid out at. */
+const openingSteps = 3;
 
 const layers: readonly Layer[] = ['floor', 'top', 'face'];
 
@@ -78,7 +85,7 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
   let tileDepth = 0;
   let wallHeight = 0;
   // How much the world is scaled: 1 is the size it is laid out at.
-  let zoom = 1;
+  let zoom = zoomStep ** openingSteps;
   let stageWidth = 0;
 
   const stage = document.createElement('div');
@@ -88,6 +95,13 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
   const ring = document.createElement('div');
   ring.className = 'nh-ring';
   ring.setAttribute('aria-hidden', 'true');
+  const cursor = document.createElement('div');
+  cursor.className = 'nh-cursor';
+  cursor.setAttribute('aria-hidden', 'true');
+  cursor.hidden = true;
+  // The tile being looked at, if the player is looking around.
+  let cursorAt: { x: number; y: number } | undefined;
+
   stage.append(world);
   container.append(stage);
   const actors = new Map<number, HTMLElement>();
@@ -103,31 +117,57 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
     return advance > 0 ? advance : 0.6;
   };
 
+  // How far the middle of a glyph's ink is from the middle of its cell, as a
+  // share of the font's size: to the right if positive. Nothing where the
+  // browser can't measure ink.
+  const inkOffset = (glyph: string, weight: number) => {
+    if (typeof CanvasRenderingContext2D === 'undefined') return 0;
+    const context = document.createElement('canvas').getContext('2d');
+    if (context == null) return 0;
+    context.font = `${weight} 100px ${getComputedStyle(stage).fontFamily}`;
+    const measured = context.measureText(glyph);
+    return ((measured.actualBoundingBoxRight - measured.actualBoundingBoxLeft) / 2 - measured.width / 2) / 100;
+  };
+
   const makePlane = (layer: Layer) => {
     const plane = document.createElement('div');
     plane.className = `nh-plane nh-${layer}`;
     return plane;
   };
 
-  // Rewrites a row or strip if what it shows has changed. Says whether it shows anything.
-  const fill = (row: Row, runs: LayerRun[]) => {
-    const key = runs.map((run) => `${run.kind.charAt(0)}${run.text}`).join('');
+  // How long after the player's death a tile's change begins: the further
+  // from where they fell, the later, so that it spreads outward from them.
+  const spreadDelay = (state: GameState, x: number, y: number) => {
+    const player = getPlayer(state);
+    return Math.min(2400, Math.max(Math.abs(x - player.x), Math.abs(y - player.y)) * 45);
+  };
+
+  // Rewrites a row or strip if what it shows has changed. Says whether it
+  // shows anything. `where` gives the tile at the middle of a stretch.
+  const fill = (state: GameState, row: Row, runs: LayerRun[], where: (run: LayerRun) => { x: number; y: number }) => {
+    const key = runs.map((run) => `${run.kind.slice(0, 2)}${run.text}`).join('');
     if (key !== row.key) {
       row.key = key;
       row.element.replaceChildren(...runs.map((run) => {
         const span = document.createElement('span');
         span.textContent = run.text;
         if (run.kind !== 'blank') span.className = `nh-${run.kind}`;
+        if (run.kind === 'dimmed' || run.kind === 'revealed') {
+          const { x, y } = where(run);
+          span.style.animationDelay = `${spreadDelay(state, x, y)}ms`;
+        }
         return span;
       }));
     }
     return runs.some((run) => run.kind !== 'blank');
   };
 
+  const middle = (run: LayerRun) => run.x + Math.floor(run.text.length / 2);
+
   const write = (state: GameState, y: number) => {
     layers.forEach((layer) => {
       const row = rows[layer][y];
-      if (row != null) fill(row, layerRuns(state, layer, y));
+      if (row != null) fill(state, row, layerRuns(state, layer, y), (run) => ({ x: middle(run), y }));
     });
   };
 
@@ -135,14 +175,16 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
   // the browser has only the faces the player knows about to draw.
   const writeSide = (state: GameState, boundary: number) => {
     const side = sides[boundary];
-    if (side != null) side.element.hidden = !fill(side, sideRuns(state, boundary));
+    if (side == null) return;
+    side.element.hidden = !fill(state, side, sideRuns(state, boundary), (run) => ({ x: boundary, y: middle(run) }));
   };
 
   // An actor stands on the middle of its tile, so a wall to the south hides
   // as little of it as it can, and stands steeply enough that its head stays
   // on its own tile instead of passing into a wall to the north.
-  const stand = (element: HTMLElement, x: number, y: number) => {
-    element.style.transform = `translate3d(${x * tileWidth}px, ${(y - 0.5) * tileDepth}px, 0) rotateX(${-lean}deg)`;
+  const stand = (element: HTMLElement, x: number, y: number, forward = 0, aside = 0) => {
+    element.style.transform =
+      `translate3d(${x * tileWidth + aside}px, ${(y - 0.5 + forward) * tileDepth}px, 0) rotateX(${-lean}deg)`;
   };
 
   const makeActor = () => {
@@ -155,11 +197,33 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
     return element;
   };
 
-  const stylePlayer = (element: HTMLElement) => {
+  const stylePlayer = (element: HTMLElement, dead: boolean) => {
     element.classList.add('nh-player');
-    element.hidden = options.invisible;
+    // Death undoes invisibility: there is nothing left to hide.
+    element.hidden = options.invisible && !dead;
     element.style.color = options.fill;
     element.style.setProperty('-webkit-text-stroke-color', options.outline);
+  };
+
+  // Stands the burst and the dagger on the tile the player died on. The
+  // dagger comes down as soon as the letter and its burst are gone, and is
+  // stood far enough forward for its point to land on the floor's dot.
+  const markDeath = (x: number, y: number) => {
+    const burst = makeActor();
+    burst.className = 'nh-burst';
+    burst.setAttribute('aria-hidden', 'true');
+    for (let stroke = 0; stroke < 8; stroke += 1) {
+      const line = document.createElement('i');
+      line.style.setProperty('--nh-angle', `${stroke * 45}deg`);
+      burst.append(line);
+    }
+    const grave = makeActor();
+    grave.className = 'nh-grave';
+    grave.textContent = '†';
+    stand(burst, x, y);
+    // A font rarely draws a glyph dead centre in its cell, and the dot and
+    // the dagger are off by different amounts; the dagger is moved to match.
+    stand(grave, x, y, graveForward, (inkOffset('.', 400) - inkOffset('†', 700)) * glyphSize);
   };
 
   const glyphOf = (state: GameState, actor: { id: number; glyph: string }) =>
@@ -167,17 +231,40 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
 
   const syncActors = (state: GameState) => {
     const seen = new Set<number>();
+    // Once the run is over the level is laid bare, and so is everyone on it.
+    const over = state.over != null;
     state.actors.forEach((actor) => {
-      if (!isVisible(state.level, actor.x, actor.y)) return;
+      if (!over && !isVisible(state.level, actor.x, actor.y)) return;
       seen.add(actor.id);
       let element = actors.get(actor.id);
       if (element == null) {
         element = makeActor();
         actors.set(actor.id, element);
       }
-      element.textContent = glyphOf(state, actor);
-      stand(element, actor.x, actor.y);
-      if (actor.id === state.playerId) stylePlayer(element);
+      if (actor.id === state.playerId) {
+        stylePlayer(element, over);
+        stand(element, actor.x, actor.y);
+        if (!over) {
+          element.textContent = glyphOf(state, actor);
+        } else if (element.querySelector('.nh-dying') == null) {
+          // The letter goes inside a wrapper that can spin and shrink
+          // without disturbing how it stands on its tile.
+          const dying = document.createElement('span');
+          dying.className = 'nh-dying';
+          dying.textContent = glyphOf(state, actor);
+          element.replaceChildren(dying);
+          markDeath(actor.x, actor.y);
+        }
+      } else {
+        element.textContent = glyphOf(state, actor);
+        if (over && !element.classList.contains('nh-faint')) {
+          // One the player could see fades with the level; one they couldn't is written in with it.
+          element.style.animationName = isVisible(state.level, actor.x, actor.y) ? 'none' : '';
+          element.style.animationDelay = `${spreadDelay(state, actor.x, actor.y)}ms`;
+        }
+        element.classList.toggle('nh-faint', over);
+        stand(element, actor.x, actor.y);
+      }
     });
     actors.forEach((element, id) => {
       if (seen.has(id)) return;
@@ -187,6 +274,8 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
 
     const player = getPlayer(state);
     const size = tileDepth * 1.5;
+    // The ring of light fades out with the player.
+    ring.classList.toggle('nh-out', over);
     ring.style.width = `${size}px`;
     ring.style.height = `${size}px`;
     ring.style.color = options.ring;
@@ -203,10 +292,17 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
   // perspective stays rooted in what is on screen, and a change of zoom or
   // of place is one transform the browser can glide between.
   const aim = (state: GameState) => {
-    const player = getPlayer(state);
+    // While the player looks around, the camera follows what they look at.
+    const focus = cursorAt ?? getPlayer(state);
     zoom = Math.min(largestGlyph / glyphSize, Math.max(smallestZoom(state), zoom));
-    const panX = (player.x + 0.5) * tileWidth - (state.level.width * tileWidth) / 2;
-    const panY = (player.y + 0.5) * tileDepth - (state.level.height * tileDepth) / 2;
+    const panX = (focus.x + 0.5) * tileWidth - (state.level.width * tileWidth) / 2;
+    const panY = (focus.y + 0.5) * tileDepth - (state.level.height * tileDepth) / 2;
+    cursor.hidden = cursorAt == null;
+    cursor.style.width = `${tileWidth}px`;
+    cursor.style.height = `${tileDepth}px`;
+    if (cursorAt != null) {
+      cursor.style.transform = `translate3d(${cursorAt.x * tileWidth}px, ${cursorAt.y * tileDepth}px, 1px)`;
+    }
     world.style.transform =
       `scale3d(${zoom}, ${zoom}, ${zoom}) rotateX(${tilt}deg) translate3d(${-panX}px, ${-panY}px, 0)`;
   };
@@ -222,6 +318,8 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
     current = state;
     clear();
     stage.classList.toggle('nh-dark', options.dark);
+    // A run that was already over when it is drawn shows its end, not the dying.
+    stage.classList.toggle('nh-settled', state.over != null);
 
     const { width, height } = state.level;
     stageWidth = container.clientWidth > 0 ? container.clientWidth : 960;
@@ -277,7 +375,7 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
       if (boundary > 0) world.append(element);
       return { element, key: '' };
     });
-    world.append(ring);
+    world.append(ring, cursor);
 
     for (let y = 0; y < height; y += 1) write(state, y);
     for (let boundary = 1; boundary < width; boundary += 1) writeSide(state, boundary);
@@ -291,7 +389,15 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
       draw(state);
       return;
     }
-    if (events.some((event) => event.type === 'sightChanged')) {
+    // The player's death changes the whole level, but nothing is built
+    // again: what is there is rewritten where it stands, so that the letter
+    // can fall and the change can spread from it.
+    const playerDied = events.some((event) => event.type === 'died' && event.actorId === state.playerId);
+    if (playerDied) stage.classList.remove('nh-settled');
+    if (playerDied || events.some((event) => event.type === 'levelRevealed')) {
+      for (let y = 0; y < state.level.height; y += 1) write(state, y);
+      for (let boundary = 1; boundary < state.level.width; boundary += 1) writeSide(state, boundary);
+    } else if (events.some((event) => event.type === 'sightChanged')) {
       // Sight changes only within its radius of where the player stood and
       // stands, so only the rows and strips in that reach are checked.
       const player = getPlayer(state);
@@ -313,6 +419,7 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
     } else {
       // A wall's face belongs to the row above the ground it stands over.
       events.forEach((event) => {
+        if (event.type === 'pickedUp' || event.type === 'dropped') write(state, event.y);
         if (event.type !== 'terrainChanged') return;
         write(state, event.y - 1);
         write(state, event.y);
@@ -321,7 +428,8 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
         writeSide(state, event.x + 1);
       });
     }
-    if (events.some((event) => event.type === 'moved' || event.type === 'died' || event.type === 'sightChanged')) {
+    if (events.some((event) =>
+      event.type === 'moved' || event.type === 'died' || event.type === 'sightChanged' || event.type === 'levelRevealed')) {
       syncActors(state);
       aim(state);
     }
@@ -341,6 +449,10 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
     setOptions: (next) => {
       options = { ...options, ...next };
       if (current != null) draw(current);
+    },
+    setCursor: (at) => {
+      cursorAt = at;
+      if (current != null) aim(current);
     },
     zoomBy: (steps) => {
       zoom *= zoomStep ** steps;

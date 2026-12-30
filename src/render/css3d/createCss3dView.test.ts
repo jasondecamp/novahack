@@ -1,6 +1,6 @@
-import { createGame, step } from '../../engine';
+import { createGame, getPlayer, step } from '../../engine';
 import type { GameState } from '../../engine';
-import { addCreature, testRoom, withLevel } from '../../test/withLevel';
+import { addCreature, giveItem, placeItem, testRoom, withLevel } from '../../test/withLevel';
 import { createCss3dView } from './createCss3dView';
 import { layerText, sideText } from './layers';
 
@@ -33,8 +33,8 @@ describe('createCss3dView', () => {
     expect(container.querySelectorAll('.nh-strip')).toHaveLength(state.level.height);
     expect(container.querySelectorAll('.nh-side')).toHaveLength(state.level.width - 1);
     // Two planes, a strip to each row and each line between columns, a ring,
-    // and the player: nothing grows with the level's area.
-    expect(container.querySelector('.nh-world')?.children).toHaveLength(state.level.height + state.level.width + 3);
+    // a cursor, and the player: nothing grows with the level's area.
+    expect(container.querySelector('.nh-world')?.children).toHaveLength(state.level.height + state.level.width + 4);
   });
 
   it('puts floor on the floor, walls on top, and faces only over open ground', () => {
@@ -113,6 +113,7 @@ describe('createCss3dView', () => {
 
   it('keeps up with the game from its events alone', () => {
     const { state, container, view } = start();
+    giveItem(state, 'eraser');
     const before = container.querySelector<HTMLElement>('.nh-player')?.style.transform;
     view.apply(state, step(state, { type: 'dig', dx: 1, dy: 0 }));
     view.apply(state, step(state, { type: 'move', dx: 1, dy: 0 }));
@@ -120,6 +121,24 @@ describe('createCss3dView', () => {
     expectInStep(container, state);
     expect(container.querySelector<HTMLElement>('.nh-player')?.style.transform).not.toBe(before);
     expect(container.querySelectorAll('.nh-player')).toHaveLength(1);
+  });
+
+  it('lays things on the floor, and redraws the whole level when it is revealed at once', () => {
+    const { state, container, view } = start(2, 1);
+    placeItem(state, 'inkOfMending', 3, 1);
+    const page = giveItem(state, 'pageOfContents');
+    view.draw(state);
+    expect(layerText(state, 'floor', 1).startsWith(' ..!')).toBe(true);
+    view.apply(state, step(state, { type: 'move', dx: 1, dy: 0 }));
+    view.apply(state, step(state, { type: 'pickUp' }));
+    expect(layerText(state, 'floor', 1).startsWith(' ...')).toBe(true);
+    expectInStep(container, state);
+
+    view.apply(state, step(state, { type: 'read', item: page.id }));
+    // The far side of the room, and the walled alcove, were never in sight.
+    expect(layerText(state, 'floor', 8).trim()).toHaveLength(22);
+    expect(layerText(state, 'floor', 6)).toContain('>');
+    expectInStep(container, state);
   });
 
   it('marks what is remembered but out of sight', () => {
@@ -171,11 +190,12 @@ describe('createCss3dView', () => {
   it('zooms by scaling the world it has already built, between a furthest and a nearest', () => {
     const { container, view } = startLarge();
     const built = container.querySelector('.nh-floor');
-    expect(zoomOf(container)).toBe(1);
-    view.zoomBy(2);
-    expect(zoomOf(container)).toBeCloseTo(1.44);
-    view.zoomBy(-1);
-    expect(zoomOf(container)).toBeCloseTo(1.2);
+    // It opens three steps closer than the size the level is laid out at.
+    expect(zoomOf(container)).toBeCloseTo(1.2 ** 3);
+    view.zoomBy(1);
+    expect(zoomOf(container)).toBeCloseTo(1.2 ** 4);
+    view.zoomBy(-2);
+    expect(zoomOf(container)).toBeCloseTo(1.2 ** 2);
 
     view.zoomBy(-40);
     const furthest = zoomOf(container);
@@ -208,11 +228,99 @@ describe('createCss3dView', () => {
     expect(panOf(container)).not.toBe(atOpening);
   });
 
+  it('marks the tile being looked at, and turns the camera to it', () => {
+    const { container, view } = start(2, 2);
+    const cursor = () => container.querySelector<HTMLElement>('.nh-cursor');
+    expect(cursor()?.hidden).toBe(true);
+    const onPlayer = panOf(container);
+
+    view.setCursor({ x: 10, y: 4 });
+    expect(cursor()?.hidden).toBe(false);
+    expect(cursor()?.style.transform).toContain('translate3d(');
+    expect(panOf(container)).not.toBe(onPlayer);
+
+    view.setCursor(undefined);
+    expect(cursor()?.hidden).toBe(true);
+    expect(panOf(container)).toBe(onPlayer);
+  });
+
   it('keeps its zoom from one level to the next', () => {
     const { state, container, view } = start(17, 6);
-    view.zoomBy(2);
+    view.zoomBy(-2);
     view.apply(state, step(state, { type: 'descend' }));
-    expect(zoomOf(container)).toBeCloseTo(1.44);
+    expect(zoomOf(container)).toBeCloseTo(1.2);
+  });
+
+  it('shows death: the player spun away, a dagger left in their place, and the level laid bare and faint', () => {
+    const { state, container, view } = start(1, 1);
+    // A creature the player never saw, walled in, and the one that does the killing.
+    addCreature(state, 'widow', 17, 5);
+    addCreature(state, 'erasure', 2, 1);
+    getPlayer(state).hp = 1;
+    view.draw(state);
+    const standing = container.querySelector<HTMLElement>('.nh-player');
+    const floor = container.querySelector('.nh-floor');
+    expect(standing?.style.transform).toContain('rotateX');
+    expect(layerText(state, 'floor', 5).charAt(17)).toBe(' ');
+
+    let events = step(state, { type: 'wait' });
+    for (let turn = 0; turn < 40 && state.over == null; turn += 1) {
+      view.apply(state, events);
+      events = step(state, { type: 'wait' });
+    }
+    view.apply(state, events);
+    expect(state.over).toBeDefined();
+
+    // Nothing is built again, so the letter that stood is the one that falls.
+    const player = container.querySelector<HTMLElement>('.nh-player');
+    expect(player).toBe(standing);
+    expect(container.querySelector('.nh-floor')).toBe(floor);
+    expect(player?.style.transform).toBe(standing?.style.transform);
+    expect(player?.querySelector('.nh-dying')).toHaveTextContent('@');
+    expect(container.querySelector('.nh-ring')).toHaveClass('nh-out');
+    expect(container.querySelector('.nh-stage')).not.toHaveClass('nh-settled');
+
+    // A burst of eight strokes, and a dagger to follow.
+    expect(container.querySelectorAll('.nh-burst i')).toHaveLength(8);
+    const grave = container.querySelector<HTMLElement>('.nh-grave');
+    expect(grave).toHaveTextContent('†');
+    // It stands on the same tile, a little forward of where the letter stood.
+    expect(grave?.style.transform).toContain('rotateX');
+    expect(grave?.style.transform).not.toBe(player?.style.transform);
+    expect(container.querySelector<HTMLElement>('.nh-burst')?.style.transform).toBe(player?.style.transform);
+
+    expectInStep(container, state);
+    expect(layerText(state, 'floor', 5).charAt(17)).toBe('.');
+    expect(container.querySelectorAll('.nh-floor .nh-lit')).toHaveLength(1);
+    expect(container.querySelectorAll('.nh-top .nh-lit')).toHaveLength(0);
+    const others = [...container.querySelectorAll('.nh-actor:not(.nh-player)')];
+    expect(others.map((other) => other.textContent).sort()).toEqual(['e', 'w']);
+    expect(container.querySelectorAll('.nh-grave')).toHaveLength(1);
+
+    // Drawn again afterwards, it shows the end without replaying it.
+    view.setOptions({ dark: true });
+    expect(container.querySelector('.nh-stage')).toHaveClass('nh-settled');
+    expect(container.querySelectorAll('.nh-grave')).toHaveLength(1);
+    expect(container.querySelector('.nh-dying')).not.toBeNull();
+    others.forEach((other) => expect(other).toHaveClass('nh-faint'));
+
+    // The change spreads from where the player fell: the further, the later.
+    const delays = [...container.querySelectorAll<HTMLElement>('.nh-floor .nh-revealed, .nh-floor .nh-dimmed')]
+      .map((span) => Number.parseFloat(span.style.animationDelay));
+    expect(delays.length).toBeGreaterThan(4);
+    expect(Math.min(...delays)).toBeLessThan(200);
+    expect(Math.max(...delays)).toBeGreaterThan(600);
+    expect(container.querySelector('.nh-floor .nh-dimmed')).not.toBeNull();
+    expect(container.querySelector('.nh-floor .nh-revealed')).not.toBeNull();
+  });
+
+  it('shows a player who died invisible', () => {
+    const { state, container, view } = start(1, 1);
+    view.setOptions({ invisible: true });
+    expect(container.querySelector<HTMLElement>('.nh-player')?.hidden).toBe(true);
+    state.over = { killedBy: 'typo' };
+    view.draw(state);
+    expect(container.querySelector<HTMLElement>('.nh-player')?.hidden).toBe(false);
   });
 
   it('removes everything on destroy', () => {

@@ -1,0 +1,62 @@
+@use '../../styles/tokens';
+
+.inventory {
+  display: flex;
+  flex-direction: column;
+  gap: tokens.$space-s;
+  padding: tokens.$space-m;
+  border: 1px solid tokens.$color-rule;
+  border-radius: tokens.$radius;
+  font-family: tokens.$font-map;
+  font-size: tokens.$font-size-s;
+}
+
+.heading {
+  margin: 0;
+  color: tokens.$color-ink-muted;
+  font-size: tokens.$font-size-s;
+  font-weight: 400;
+}
+
+.empty {
+  margin: 0;
+  color: tokens.$color-ink-faint;
+}
+
+.items {
+  display: flex;
+  flex-direction: column;
+  gap: tokens.$space-xs;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: flex;
+  flex-direction: column;
+  gap: tokens.$space-xs;
+}
+
+.name {
+  display: flex;
+  gap: tokens.$space-s;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.letter {
+  color: tokens.$color-ink-muted;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: tokens.$space-xs;
+  padding-left: tokens.$space-l;
+}

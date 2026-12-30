@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { playCommands } from '../test/playCommands';
-import { addCreature, testRoom, withLevel } from '../test/withLevel';
+import { addCreature, giveItem, placeItem, testRoom, withLevel } from '../test/withLevel';
 import { createGame, getPlayer, step } from './game';
 import { generateLevel } from './generate';
 import { isVisible, terrainAt } from './level';
@@ -84,25 +84,31 @@ describe('step', () => {
     expect(state.time).toBe(50);
   });
 
-  it('digs through a wall, which can then be walked and seen through', () => {
+  it('digs through a wall with a tool, slowly, and the way can then be walked and seen through', () => {
     const state = inRoom(14, 5);
+    expect(step(state, { type: 'dig', dx: 1, dy: 0 })).toEqual([{ type: 'refused', reason: 'noTool' }]);
+    expect(state.time).toBe(0);
+    giveItem(state, 'eraser');
     expect(isVisible(state.level, 17, 5)).toBe(false);
     expect(step(state, { type: 'dig', dx: 1, dy: 0 })).toEqual([
       { type: 'terrainChanged', x: 15, y: 5, from: 'wall', to: 'floor' },
       { type: 'sightChanged' },
     ]);
     expect(isVisible(state.level, 17, 5)).toBe(true);
+    expect(state.time).toBe(300);
     expect(step(state, { type: 'move', dx: 1, dy: 0 })[0]).toMatchObject({ type: 'moved', toX: 15, toY: 5 });
   });
 
   it('cannot dig through the boundary of the level', () => {
     const state = inRoom(1, 1);
+    giveItem(state, 'eraser');
     expect(step(state, { type: 'dig', dx: 0, dy: -1 })).toEqual([{ type: 'resisted', x: 1, y: 0 }]);
     expect(terrainAt(state.level, 1, 0)).toBe('wall');
   });
 
   it('does nothing when asked to dig at open floor', () => {
     const state = inRoom(1, 1);
+    giveItem(state, 'eraser');
     expect(step(state, { type: 'dig', dx: 1, dy: 0 })).toEqual([]);
     expect(state.time).toBe(0);
   });
@@ -137,6 +143,8 @@ describe('stairs', () => {
 
   it('keeps a level as it was left, and brings the player back to the stairs they took', () => {
     const state = inRoom(14, 5);
+    giveItem(state, 'eraser');
+    const left = placeItem(state, 'ruler', 3, 4);
     step(state, { type: 'dig', dx: 1, dy: 0 });
     const creature = addCreature(state, 'placeholder', 3, 3);
     playCommands(state, [{ type: 'move', dx: 1, dy: 0 }, { type: 'move', dx: 1, dy: 0 }, { type: 'move', dx: 1, dy: 1 }]);
@@ -144,7 +152,9 @@ describe('stairs', () => {
 
     step(state, { type: 'descend' });
     expect(state.floors[1]?.actors).toEqual([creature]);
+    expect(state.floors[1]?.items).toEqual([left]);
     expect(state.actors).not.toContain(creature);
+    expect(state.items).not.toContain(left);
     playCommands(state, waits(5));
 
     expect(step(state, { type: 'ascend' })).toEqual([{ type: 'arrived', depth: 1, from: 'below' }]);
@@ -152,6 +162,7 @@ describe('stairs', () => {
     expect(getPlayer(state)).toMatchObject({ x: 17, y: 6 });
     expect(terrainAt(state.level, 15, 5)).toBe('floor');
     expect(state.actors).toContain(creature);
+    expect(state.items).toEqual([left]);
     expect(state.floors[1]).toBeUndefined();
     expect(state.floors[2]).toBeDefined();
   });
@@ -276,6 +287,42 @@ describe('combat', () => {
     expect(events).toContainEqual({ type: 'died', actorId: typo.id, kind: 'typo', x: 2, y: 1 });
     expect(state.actors).toEqual([getPlayer(state)]);
     expect(state.kills).toBe(1);
+  });
+
+  it('fights with what the player has in hand and on', () => {
+    const blows = (arm: (state: GameState) => void) => {
+      const state = inRoom(1, 1);
+      arm(state);
+      const blot = addCreature(state, 'blot', 2, 1);
+      blot.hp = 100000;
+      getPlayer(state).hp = 100000;
+      const events = playCommands(state, Array.from({ length: 400 }, () => ({ type: 'move' as const, dx: 1 as const, dy: 0 as const })));
+      const dealt = events.flatMap((event) => (event.type === 'attacked' && event.attackerId === 1 && event.hit ? [event.damage] : []));
+      const taken = events.filter((event) => event.type === 'attacked' && event.attackerId !== 1 && event.hit).length;
+      return { least: Math.min(...dealt), most: Math.max(...dealt), taken };
+    };
+    const bare = blows(() => undefined);
+    expect(bare).toMatchObject({ least: 2, most: 6 });
+
+    // A legendary guillotine blade: 5 to 11, and four more for its tier.
+    const armed = blows((state) => {
+      const blade = giveItem(state, 'guillotineBlade', { tier: 4 });
+      step(state, { type: 'wield', item: blade.id });
+    });
+    expect(armed).toMatchObject({ least: 9, most: 15 });
+
+    // A disintegrating bone folder: 2 to 5 less four, but never less than one.
+    const failing = blows((state) => {
+      const folder = giveItem(state, 'boneFolder', { tier: -4 });
+      step(state, { type: 'wield', item: folder.id });
+    });
+    expect(failing).toMatchObject({ least: 1, most: 1 });
+
+    const armoured = blows((state) => {
+      const slipcase = giveItem(state, 'slipcase', { tier: 4, blessing: 'blessed' });
+      step(state, { type: 'wear', item: slipcase.id });
+    });
+    expect(armoured.taken).toBeLessThan(bare.taken / 2);
   });
 
   it('hurts only on a hit, by an amount within the range of the attacker', () => {

@@ -8,6 +8,7 @@ Ideas that aren't committed to. When one is adopted it moves to [PLAN.md](PLAN.m
 - **Generated fonts.** Each run gets its own AI-generated glyph set, so `@` and every creature look different each crawl.
 - **Lit glyphs.** Lighting chooses denser characters or heavier weights: a torch-lit wall reads `#` and a dim one reads `:`.
 - **Look mode.** Drop the camera from the tilted map view to eye level to look down a corridor.
+- **Panels the player arranges.** This is a browser game, so the shell can be overlay panels and modals that the player shows, hides, and arranges, with a HUD if they want one.
 - **Minimap.** An overview of the whole level for screens too small to show it all.
 
 (Living typography and pictures shown on inspection started on this list and are now in PLAN.md.)

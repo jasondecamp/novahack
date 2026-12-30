@@ -1,9 +1,12 @@
 import { combatKind, creatureKind, playerKind } from './creatures';
 import { generateLevel } from './generate';
+import { itemKinds, itemLetters } from './items';
+import type { CarriedItem, Item } from './items';
 import { findTerrain, isFixed, isVisible, setTerrain, terrainAt } from './level';
 import { populateLevel } from './populate';
 import { createStream, nextRandom, randomInt } from './rng';
 import { lookFrom, sightRadius } from './sight';
+import { createLore, stockLevel } from './stock';
 import type { Actor, Command, GameEvent, GameOptions, GameState, Step } from './types';
 
 const normalSpeed = 100;
@@ -11,8 +14,45 @@ const normalSpeed = 100;
 const actionTime = 100;
 /** The player mends one point of health in this much game time. */
 const mendTime = 1000;
+/** Digging takes this many times as long as a step. */
+const digActions = 3;
 
-const timeFor = (actor: Actor) => Math.round((actionTime * normalSpeed) / actor.speed);
+const timeFor = (state: GameState, actor: Actor) => {
+  let { speed } = actor;
+  if (actor.id === state.playerId) {
+    if (actor.readyAt < state.effects.quickUntil) speed *= 2;
+    if (actor.readyAt < state.effects.slowUntil) speed /= 2;
+  }
+  return Math.round((actionTime * normalSpeed) / speed);
+};
+
+const favour = { blessed: 1, uncursed: 0, cursed: -1 } as const;
+
+const equippedItem = (state: GameState, slot: 'weapon' | 'armour') =>
+  state.inventory.find((item) => item.id === state.equipped[slot]);
+
+// The numbers an actor fights with. The player's are their own, changed by
+// what they have in hand and on: a weapon's tier adds to its damage, armour
+// and its tier add to evasion, and a blessing or a curse nudges either.
+const fighting = (state: GameState, actor: Actor) => {
+  const kind = combatKind(actor.kind);
+  if (actor.id !== state.playerId) return kind;
+  const weapon = equippedItem(state, 'weapon');
+  const armour = equippedItem(state, 'armour');
+  const weaponKind = weapon == null ? undefined : itemKinds[weapon.kind];
+  const armourKind = armour == null ? undefined : itemKinds[armour.kind];
+  let [least, most]: readonly [number, number] = kind.damage;
+  let { accuracy, evasion } = kind;
+  if (weapon != null && weaponKind?.class === 'weapon') {
+    least = Math.max(1, weaponKind.damage[0] + weapon.tier);
+    most = Math.max(least, weaponKind.damage[1] + weapon.tier);
+    accuracy += favour[weapon.blessing];
+  }
+  if (armour != null && armourKind?.class === 'armour') {
+    evasion += Math.max(0, armourKind.evasion + armour.tier) + favour[armour.blessing];
+  }
+  return { damage: [least, most] as const, accuracy, evasion };
+};
 
 const actorAt = (state: GameState, x: number, y: number) =>
   state.actors.find((actor) => actor.x === x && actor.y === y);
@@ -40,6 +80,7 @@ const changeLevel = (state: GameState, depth: number, from: 'above' | 'below') =
   state.floors[state.depth] = {
     level: state.level,
     actors: state.actors.filter((actor) => actor !== player),
+    items: state.items,
   };
 
   const kept = state.floors[depth];
@@ -51,6 +92,7 @@ const changeLevel = (state: GameState, depth: number, from: 'above' | 'below') =
       actor.readyAt = Math.max(actor.readyAt, player.readyAt);
     });
     state.actors = [player, ...kept.actors];
+    state.items = kept.items;
   } else {
     const { level, startX, startY } = generateLevel(state.seed, depth);
     const creatures = populateLevel(state.seed, depth, level, startX, startY, state.nextActorId);
@@ -60,6 +102,8 @@ const changeLevel = (state: GameState, depth: number, from: 'above' | 'below') =
     state.nextActorId += creatures.length;
     state.level = level;
     state.actors = [player, ...creatures];
+    state.items = stockLevel(state.seed, depth, level, state.nextItemId);
+    state.nextItemId += state.items.length;
   }
   state.depth = depth;
 
@@ -103,6 +147,7 @@ export const createGame = (options: GameOptions): GameState => {
     provoked: false,
   };
   const creatures = populateLevel(seed, depth, level, startX, startY, player.id + 1);
+  const items = stockLevel(seed, depth, level, 1);
   const state: GameState = {
     seed,
     streams: { play: createStream(seed, 'play') },
@@ -110,9 +155,15 @@ export const createGame = (options: GameOptions): GameState => {
     depth,
     level,
     actors: [player, ...creatures],
+    items,
+    inventory: [],
+    equipped: {},
+    lore: createLore(seed),
+    effects: { quickUntil: 0, slowUntil: 0 },
     floors: {},
     playerId: player.id,
     nextActorId: player.id + 1 + creatures.length,
+    nextItemId: 1 + items.length,
     kills: 0,
   };
   refreshSight(state);
@@ -123,9 +174,9 @@ export const createGame = (options: GameOptions): GameState => {
 // level, or ends the run if it was the player.
 const attack = (state: GameState, attacker: Actor, defender: Actor, events: GameEvent[]) => {
   const rng = state.streams.play;
-  const chance = 0.5 + (combatKind(attacker.kind).accuracy - combatKind(defender.kind).evasion) * 0.05;
+  const chance = 0.5 + (fighting(state, attacker).accuracy - fighting(state, defender).evasion) * 0.05;
   const hit = nextRandom(rng) < Math.min(0.95, Math.max(0.05, chance));
-  const [least, most] = combatKind(attacker.kind).damage;
+  const [least, most] = fighting(state, attacker).damage;
   const damage = hit ? randomInt(rng, least, most + 1) : 0;
   events.push({
     type: 'attacked',
@@ -158,59 +209,235 @@ const walk = (state: GameState, actor: Actor, x: number, y: number, events: Game
   actor.y = y;
 };
 
-// What the player's command does. Returns whether it took any time: walking
-// into a wall, or asking for stairs that aren't there, takes none.
-const act = (state: GameState, player: Actor, command: Command, events: GameEvent[]): boolean => {
+const carried = (state: GameState, id: number) => state.inventory.find((item) => item.id === id);
+
+const slotOf = (state: GameState, item: Item): 'weapon' | 'armour' | undefined => {
+  if (state.equipped.weapon === item.id) return 'weapon';
+  return state.equipped.armour === item.id ? 'armour' : undefined;
+};
+
+// Takes off whatever is in a slot. A cursed thing stays where it is.
+const unequip = (state: GameState, slot: 'weapon' | 'armour', events: GameEvent[]) => {
+  const item = equippedItem(state, slot);
+  if (item == null) return true;
+  if (item.blessing === 'cursed') {
+    events.push({ type: 'stuck', item });
+    return false;
+  }
+  delete state.equipped[slot];
+  events.push({ type: 'unequipped', item, slot });
+  return true;
+};
+
+const learn = (state: GameState, item: Item, events: GameEvent[]) => {
+  if (state.lore.known[item.kind] === true) return;
+  state.lore.known[item.kind] = true;
+  events.push({ type: 'identified', kind: item.kind });
+};
+
+const consume = (state: GameState, item: CarriedItem) => {
+  state.inventory = state.inventory.filter((other) => other !== item);
+};
+
+// Drinking an ink. A type is learned when what it did was plain to see.
+const drink = (state: GameState, player: Actor, item: CarriedItem, events: GameEvent[]) => {
+  const kind = itemKinds[item.kind];
+  if (kind.class !== 'ink') return;
+  const by = favour[item.blessing];
+  let amount: number;
+  let plain = true;
+  if (kind.effect === 'mend') {
+    amount = Math.min(player.maxHp - player.hp, 8 + by * 4);
+    player.hp += amount;
+    plain = amount > 0;
+  } else if (kind.effect === 'blot') {
+    // It stains and sickens, but it won't finish anyone off.
+    amount = Math.min(player.hp - 1, 6 - by * 3);
+    player.hp -= amount;
+  } else if (kind.effect === 'quicken') {
+    // A cursed one drags instead, which the event shows as time below nothing.
+    amount = by < 0 ? -2000 : 2000 + by * 1000;
+    if (by < 0) state.effects.slowUntil = player.readyAt - amount;
+    else state.effects.quickUntil = player.readyAt + amount;
+  } else {
+    amount = by < 0 ? -1 : 2 + by;
+    player.maxHp = Math.max(1, player.maxHp + amount);
+    player.hp = Math.max(1, Math.min(player.maxHp, player.hp + amount));
+  }
+  consume(state, item);
+  events.push({ type: 'used', item, effect: kind.effect, amount });
+  if (plain) learn(state, item, events);
+};
+
+// Reading a page.
+const read = (state: GameState, player: Actor, item: CarriedItem, events: GameEvent[]) => {
+  const kind = itemKinds[item.kind];
+  if (kind.class !== 'page') return;
+  let amount = 0;
+  let plain = true;
+  consume(state, item);
+  if (kind.effect === 'contents') {
+    // The whole level, laid out. A cursed one takes away what was known instead.
+    const cursed = item.blessing === 'cursed';
+    state.level.seen = state.level.seen.map((_, index) => !cursed || state.level.visible[index] === true);
+    amount = cursed ? -1 : 1;
+    events.push({ type: 'used', item, effect: kind.effect, amount });
+    events.push({ type: 'levelRevealed' });
+  } else if (kind.effect === 'pageBreak') {
+    const open: number[] = [];
+    state.level.terrain.forEach((terrain, index) => {
+      const x = index % state.level.width;
+      const y = Math.floor(index / state.level.width);
+      if (terrain === 'floor' && actorAt(state, x, y) == null) open.push(index);
+    });
+    const tile = open[randomInt(state.streams.play, 0, open.length)];
+    events.push({ type: 'used', item, effect: kind.effect, amount });
+    if (tile != null) {
+      walk(state, player, tile % state.level.width, Math.floor(tile / state.level.width), events);
+      events.push({ type: 'whisked' });
+      refreshSight(state);
+      events.push({ type: 'levelRevealed' });
+    }
+  } else if (kind.effect === 'errata') {
+    // Corrections: a blessed one lifts every curse the player carries, a
+    // plain one those on what they have in hand and on, a cursed one none.
+    state.inventory.forEach((other) => {
+      const inReach = item.blessing === 'blessed' || (item.blessing === 'uncursed' && slotOf(state, other) != null);
+      if (inReach && other.blessing === 'cursed') {
+        other.blessing = 'uncursed';
+        amount += 1;
+      }
+    });
+    plain = amount > 0;
+    events.push({ type: 'used', item, effect: kind.effect, amount });
+  } else {
+    events.push({ type: 'used', item, effect: kind.effect, amount });
+  }
+  if (plain) learn(state, item, events);
+};
+
+// What the player's command does. Returns how many actions' worth of time it
+// took: walking into a wall, or asking for what can't be done, takes none.
+const act = (state: GameState, player: Actor, command: Command, events: GameEvent[]): number => {
   if (command.type === 'wait') {
     events.push({ type: 'waited', actorId: player.id });
-    return true;
+    return 1;
   }
 
   if (command.type === 'descend' || command.type === 'ascend') {
     const down = command.type === 'descend';
     if (terrainAt(state.level, player.x, player.y) !== (down ? 'stairsDown' : 'stairsUp')) {
       events.push({ type: 'noStairs', direction: down ? 'down' : 'up' });
-      return false;
+      return 0;
     }
     if (!down && state.depth === 1) {
       events.push({ type: 'noWayOut' });
-      return false;
+      return 0;
     }
     changeLevel(state, state.depth + (down ? 1 : -1), down ? 'above' : 'below');
     events.push({ type: 'arrived', depth: state.depth, from: down ? 'above' : 'below' });
-    return true;
+    return 1;
   }
 
-  if (command.dx === 0 && command.dy === 0) return false;
-  const x = player.x + command.dx;
-  const y = player.y + command.dy;
+  if (command.type === 'pickUp') {
+    const here = state.items.filter((item) => item.x === player.x && item.y === player.y);
+    const item = here[here.length - 1];
+    const letter = [...itemLetters].find((free) => !state.inventory.some((held) => held.letter === free));
+    if (item == null || letter == null) {
+      events.push({ type: 'refused', reason: item == null ? 'nothingHere' : 'handsFull' });
+      return 0;
+    }
+    state.items = state.items.filter((other) => other !== item);
+    state.inventory.push({ ...item, letter });
+    events.push({ type: 'pickedUp', item, letter, x: player.x, y: player.y });
+    return 1;
+  }
 
-  if (command.type === 'move') {
-    const other = actorAt(state, x, y);
-    if (other != null) {
-      attack(state, player, other, events);
-      return true;
+  if (command.type === 'move' || command.type === 'dig') {
+    if (command.dx === 0 && command.dy === 0) return 0;
+    const x = player.x + command.dx;
+    const y = player.y + command.dy;
+
+    if (command.type === 'move') {
+      const other = actorAt(state, x, y);
+      if (other != null) {
+        attack(state, player, other, events);
+        return 1;
+      }
+      if (terrainAt(state.level, x, y) === 'wall') {
+        events.push({ type: 'blocked', actorId: player.id, x, y });
+        return 0;
+      }
+      walk(state, player, x, y, events);
+      refreshSight(state);
+      events.push({ type: 'sightChanged' });
+      return 1;
     }
-    if (terrainAt(state.level, x, y) === 'wall') {
-      events.push({ type: 'blocked', actorId: player.id, x, y });
-      return false;
+
+    if (terrainAt(state.level, x, y) !== 'wall') return 0;
+    if (!state.inventory.some((item) => itemKinds[item.kind].class === 'tool')) {
+      events.push({ type: 'refused', reason: 'noTool' });
+      return 0;
     }
-    walk(state, player, x, y, events);
+    if (isFixed(state.level, x, y)) {
+      events.push({ type: 'resisted', x, y });
+      return digActions;
+    }
+    setTerrain(state.level, x, y, 'floor');
+    events.push({ type: 'terrainChanged', x, y, from: 'wall', to: 'floor' });
     refreshSight(state);
     events.push({ type: 'sightChanged' });
-    return true;
+    return digActions;
   }
 
-  if (terrainAt(state.level, x, y) !== 'wall') return false;
-  if (isFixed(state.level, x, y)) {
-    events.push({ type: 'resisted', x, y });
-    return true;
+  // What is left acts on something the player carries.
+  const item = carried(state, command.item);
+  if (item == null) {
+    events.push({ type: 'refused', reason: 'notCarried' });
+    return 0;
   }
-  setTerrain(state.level, x, y, 'floor');
-  events.push({ type: 'terrainChanged', x, y, from: 'wall', to: 'floor' });
-  refreshSight(state);
-  events.push({ type: 'sightChanged' });
-  return true;
+  const kind = itemKinds[item.kind];
+
+  if (command.type === 'drop') {
+    const slot = slotOf(state, item);
+    if (slot != null && !unequip(state, slot, events)) return 1;
+    consume(state, item);
+    const dropped: Item = { id: item.id, kind: item.kind, tier: item.tier, blessing: item.blessing, x: player.x, y: player.y };
+    state.items.push(dropped);
+    events.push({ type: 'dropped', item: dropped, x: player.x, y: player.y });
+    return 1;
+  }
+
+  if (command.type === 'takeOff') {
+    const slot = slotOf(state, item);
+    if (slot == null) {
+      events.push({ type: 'refused', reason: 'notWorn' });
+      return 0;
+    }
+    unequip(state, slot, events);
+    return 1;
+  }
+
+  if (command.type === 'wield' || command.type === 'wear') {
+    const slot = command.type === 'wield' ? 'weapon' : 'armour';
+    if (kind.class !== slot) {
+      events.push({ type: 'refused', reason: 'wrongKind' });
+      return 0;
+    }
+    if (state.equipped[slot] === item.id) return 0;
+    if (!unequip(state, slot, events)) return 1;
+    state.equipped[slot] = item.id;
+    events.push({ type: 'equipped', item, slot });
+    return 1;
+  }
+
+  if (kind.class !== (command.type === 'drink' ? 'ink' : 'page')) {
+    events.push({ type: 'refused', reason: 'wrongKind' });
+    return 0;
+  }
+  if (command.type === 'drink') drink(state, player, item, events);
+  else read(state, player, item, events);
+  return 1;
 };
 
 const steps: readonly Step[] = [-1, 0, 1];
@@ -266,7 +493,7 @@ const runOthers = (state: GameState, player: Actor, events: GameEvent[]) => {
     });
     if (next == null) return;
     takeTurn(state, next, player, events);
-    next.readyAt += timeFor(next);
+    next.readyAt += timeFor(state, next);
   }
 };
 
@@ -279,15 +506,16 @@ export const step = (state: GameState, command: Command): GameEvent[] => {
   const events: GameEvent[] = [];
   if (state.over != null) return events;
   const player = getPlayer(state);
-  if (!act(state, player, command, events)) return events;
+  const actions = act(state, player, command, events);
+  if (actions === 0) return events;
 
   const before = player.readyAt;
-  player.readyAt += timeFor(player);
+  player.readyAt += timeFor(state, player) * actions;
   runOthers(state, player, events);
   state.time = player.readyAt;
   if (state.over == null) {
     const mended = Math.floor(player.readyAt / mendTime) - Math.floor(before / mendTime);
-    player.hp = Math.min(player.maxHp, player.hp + mended);
+    if (mended > 0) player.hp = Math.max(player.hp, Math.min(player.maxHp, player.hp + mended));
   }
   return events;
 };

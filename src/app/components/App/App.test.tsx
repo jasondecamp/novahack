@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { StrictMode } from 'react';
 import { createGame, getPlayer, loadGame, saveGame } from '../../../engine';
 import type { GameState } from '../../../engine';
-import { addCreature, testRoom, withLevel } from '../../../test/withLevel';
+import { addCreature, giveItem, placeItem, testRoom, withLevel } from '../../../test/withLevel';
 import { App } from './App';
 
 const map = () => screen.getByRole('application', { name: 'Dungeon map' });
@@ -122,6 +122,156 @@ describe('App', () => {
     expect(statusValue('Health')).toBe('24 of 24');
     expect(screen.queryByText('You die.')).not.toBeInTheDocument();
     expect(map().querySelectorAll('.nh-player')).toHaveLength(1);
+  });
+
+  it('picks things up, shows them in the inventory, and uses them by verb and letter', async () => {
+    const user = userEvent.setup();
+    const state = withLevel(createGame({ seed: 5 }), testRoom, 1, 1);
+    placeItem(state, 'ruler', 1, 1);
+    giveItem(state, 'inkOfMending');
+    getPlayer(state).hp = 10;
+    const colour = state.lore.looks.inkOfMending;
+    render(<App game={state} newSeed={newSeed} />);
+    const inventory = screen.getByRole('region', { name: 'Inventory' });
+    expect(inventory).toHaveTextContent(`vial of ${colour} ink`);
+
+    await user.click(map());
+    await user.keyboard('[Comma]');
+    expect(screen.getByText('You pick up the ruler (b).')).toBeInTheDocument();
+    expect(inventory).toHaveTextContent('ruler');
+
+    // Wield asks which, offering only what can be wielded.
+    await user.keyboard('w');
+    expect(screen.getByRole('status')).toHaveTextContent('Wield which? b ruler. Escape to cancel.');
+    await user.keyboard('b');
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(inventory).toHaveTextContent('ruler (in hand)');
+
+    await user.keyboard('q');
+    expect(screen.getByRole('status')).toHaveTextContent(`Drink which? a vial of ${colour} ink.`);
+    await user.keyboard('a');
+    expect(screen.getByText('That was an ink of mending.')).toBeInTheDocument();
+    expect(statusValue('Health')).toBe('18 of 24');
+    expect(inventory).not.toHaveTextContent('ink');
+  });
+
+  it('lets a waiting verb go on Escape or a wrong letter, and says so when there is nothing for it', async () => {
+    const user = userEvent.setup();
+    const state = withLevel(createGame({ seed: 5 }), testRoom, 1, 1);
+    giveItem(state, 'ruler');
+    render(<App game={state} newSeed={newSeed} />);
+    await user.click(map());
+
+    await user.keyboard('w{Escape}');
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    await user.keyboard('wz');
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Inventory' })).not.toHaveTextContent('in hand');
+    expect(statusValue('Time')).toBe('0');
+
+    await user.keyboard('q');
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.getByText('You have nothing to drink.')).toBeInTheDocument();
+  });
+
+  it('offers, on choosing a thing in the inventory, what can be done with it', async () => {
+    const user = userEvent.setup();
+    const state = withLevel(createGame({ seed: 5 }), testRoom, 1, 1);
+    giveItem(state, 'dustJacket', { tier: 2 });
+    render(<App game={state} newSeed={newSeed} />);
+
+    await user.click(screen.getByRole('button', { name: /rare dust jacket/ }));
+    expect(screen.queryByRole('button', { name: 'Drink rare dust jacket' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Wear rare dust jacket' }));
+    expect(screen.getByText('You put on the rare dust jacket.')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /rare dust jacket \(worn\)/ }));
+    expect(screen.queryByRole('button', { name: 'Wear rare dust jacket' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Drop rare dust jacket' }));
+    expect(screen.getByText('You drop the rare dust jacket.')).toBeInTheDocument();
+    expect(screen.getByText('Nothing.')).toBeInTheDocument();
+  });
+
+  it('announces what lies where the player steps, and explains the eraser on picking it up', async () => {
+    const user = userEvent.setup();
+    const state = withLevel(createGame({ seed: 5 }), testRoom, 1, 1);
+    placeItem(state, 'eraser', 2, 1);
+    render(<App game={state} newSeed={newSeed} />);
+    await user.click(map());
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByText('You see here an eraser.')).toBeInTheDocument();
+    await user.keyboard('[Comma]');
+    expect(screen.getByText('You pick up the eraser (a). Hold Shift and a direction to rub out a wall with it.')).toBeInTheDocument();
+  });
+
+  it('uses the eraser from its key or the inventory, asking which way', async () => {
+    const user = userEvent.setup();
+    const state = withLevel(createGame({ seed: 5 }), testRoom, 14, 5);
+    giveItem(state, 'eraser');
+    render(<App game={state} newSeed={newSeed} />);
+    await user.click(map());
+
+    await user.keyboard('aa');
+    expect(screen.getByRole('status')).toHaveTextContent('Which way?');
+    await user.keyboard('{ArrowRight}');
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.getByText('The wall is rubbed out.')).toBeInTheDocument();
+    expect(statusValue('Time')).toBe('300');
+
+    await user.click(screen.getByRole('button', { name: /eraser/ }));
+    await user.click(screen.getByRole('button', { name: 'Use eraser' }));
+    expect(screen.getByRole('status')).toHaveTextContent('Which way?');
+    expect(map()).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(statusValue('Time')).toBe('300');
+  });
+
+  it('inspects what is carried, by key and letter or from the inventory, without taking a turn', async () => {
+    const user = userEvent.setup();
+    const state = withLevel(createGame({ seed: 5 }), testRoom, 1, 1);
+    giveItem(state, 'ruler', { tier: 2 });
+    giveItem(state, 'eraser');
+    render(<App game={state} newSeed={newSeed} />);
+    const inspector = screen.getByRole('region', { name: 'Inspecting' });
+
+    await user.click(map());
+    await user.keyboard('ia');
+    expect(inspector).toHaveTextContent('Rare ruler');
+    expect(inspector).toHaveTextContent('It does 5 to 9 when it hits.');
+
+    await user.click(screen.getByRole('button', { name: /eraser/ }));
+    await user.click(screen.getByRole('button', { name: 'Inspect eraser' }));
+    expect(inspector).toHaveTextContent('It rubs out walls.');
+    expect(statusValue('Time')).toBe('0');
+  });
+
+  it('looks around the level with a cursor, describing what is under it, without taking a turn', async () => {
+    const user = userEvent.setup();
+    const state = withLevel(createGame({ seed: 5 }), testRoom, 1, 1);
+    addCreature(state, 'placeholder', 3, 1);
+    placeItem(state, 'ruler', 1, 2);
+    render(<App game={state} newSeed={newSeed} />);
+    const inspector = screen.getByRole('region', { name: 'Inspecting' });
+    const cursor = () => map().querySelector<HTMLElement>('.nh-cursor');
+
+    await user.click(map());
+    await user.keyboard('[Semicolon]');
+    expect(screen.getByRole('status')).toHaveTextContent('Looking around.');
+    expect(inspector).toHaveTextContent('You');
+    expect(cursor()?.hidden).toBe(false);
+
+    await user.keyboard('{ArrowRight}{ArrowRight}');
+    expect(inspector).toHaveTextContent('Placeholder');
+    expect(inspector).toHaveTextContent('It is unhurt.');
+    await user.keyboard('{ArrowLeft}{ArrowLeft}{ArrowDown}');
+    expect(inspector).toHaveTextContent('Ruler');
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(cursor()?.hidden).toBe(true);
+    expect(inspector).toHaveTextContent('Ruler');
+    expect(statusValue('Time')).toBe('0');
   });
 
   it('keeps the run when the page is put away, so it can be carried on', async () => {

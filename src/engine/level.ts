@@ -38,6 +38,8 @@ export const parseLevel = (rows: readonly string[]): Level => {
   return level;
 };
 
+export const tileIndex = (level: Level, x: number, y: number) => y * level.width + x;
+
 export const inBounds = (level: Level, x: number, y: number) =>
   x >= 0 && y >= 0 && x < level.width && y < level.height;
 
