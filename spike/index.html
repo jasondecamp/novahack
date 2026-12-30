@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang='en'>
+  <head>
+    <meta charset='utf-8' />
+    <meta name='viewport' content='width=device-width, initial-scale=1' />
+    <title>NovaHack: CSS 3D spike</title>
+    <style>
+      html, body { height: 100%; margin: 0; overflow: hidden; background: #f4f1e8; color: #1d1c1a; }
+      body { font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; }
+      #stage { position: absolute; inset: 0; perspective: 1600px; perspective-origin: 50% 40%; }
+      #world { position: absolute; left: 50%; top: 46%; transform-style: preserve-3d; }
+      .tile { position: absolute; left: 0; top: 0; display: flex; align-items: center; justify-content: center; line-height: 1; }
+      .plane { position: absolute; left: 0; top: 0; white-space: pre; }
+      .floor { color: #6f6b62; }
+      .tile.top { background: #e2dccb; }
+      .tile.face { background: #cfc9ba; }
+      .face { transform-origin: 0 0; }
+      .creature { transform-origin: 50% 100%; font-weight: 400; transition: font-weight 0.2s, opacity 0.2s; }
+      .creature.enraged { font-weight: 800; font-style: italic; color: #d6402b; }
+      .creature.wounded { font-weight: 200; opacity: 0.6; }
+      #report { position: absolute; left: 8px; bottom: 8px; margin: 0; padding: 8px 12px; background: #1d1c1a; color: #f4f1e8; font-size: 12px; white-space: pre; }
+    </style>
+  </head>
+  <body>
+    <div id='stage'><div id='world'></div></div>
+    <pre id='report'>measuring…</pre>
+    <script type='module' src='./spike.ts'></script>
+  </body>
+</html>

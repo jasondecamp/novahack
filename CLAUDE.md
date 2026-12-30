@@ -6,19 +6,101 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 NovaHack (a working title) is Jason DeCamp's original browser roguelike: ASCII glyphs placed in a 3D world, with typography that carries game state. It is inspired by the classic terminal roguelikes but is not a port or recreation of any of them; all content is original. The design, every settled decision, the open questions, and phase status live in [`docs/PLAN.md`](docs/PLAN.md); read it before starting work, and update it when a decision changes. Uncommitted ideas live in [`docs/IDEAS.md`](docs/IDEAS.md).
 
-There is no code yet. When phase 1 scaffolds the project, add the commands, directory structure, and code style here, ported from react-pong so conventions stay consistent across Jason's projects.
+Conventions are ported from Jason's react-pong (which took them from react-snow, fourfightingfoxes, and moved-react), so style and organization stay consistent across projects. NovaHack is an app, not a package: Vite builds it, and nothing is published.
+
+## Commands
+
+```bash
+pnpm install          # Node 24, pnpm 12
+pnpm dev              # the game (Vite) at http://localhost:5319; the spike is at /spike/
+pnpm build            # the game -> dist/
+pnpm lint             # ESLint 10 flat config
+pnpm typecheck        # tsc --noEmit
+pnpm test             # Vitest
+```
 
 ## Architecture rules
 
-These are settled and apply from the first line of code:
+These are settled, and `eslint.config.js` enforces the first three:
 
 - **The engine is headless.** No rendering, DOM, `window`, or timers. Commands in; state and events out.
-- **The engine is deterministic.** It takes its random source as an input. The same seed and commands always produce the same game. Never call `Math.random()` or read the clock in the engine.
-- **Renderers are views.** They read engine state and events and never change them.
+- **The engine is deterministic.** It draws from seeded streams held in its own state. The same seed and commands always produce the same game. Never call `Math.random()` or read the clock in the engine.
+- **Renderers are views.** They read engine state and events and never change them. They are framework-free.
+- **The map never goes through React.** The shell is React; the map is drawn by a renderer that patches the DOM from the engine's events. React hears only when the store's snapshot changes.
+
+### Layers
+
+- **`src/engine/`** is the game. `createGame({ seed })` returns the state, and `step(state, command)` changes it in place and returns the events of that step.
+  - State is plain data that survives `JSON.stringify`, random streams included, so saving, replaying, and syncing are one mechanism.
+  - `rng.ts` gives independent streams from one seed (`layout`, `content`, `play`), so drawing more randomness for one purpose never shifts another.
+  - Every action costs game time, scaled by the actor's speed. An action that does nothing costs none.
+  - Terrain can change. A level marks the tiles a rule has made indestructible (`fixed`).
+- **`src/render/`** holds the views. `view.ts` is the interface every one implements: `draw(state)`, `apply(state, events)`, `destroy()`. `text/` is the plain 2D text view. It may import the engine; it never imports React or the shell.
+- **`src/app/`** is the React shell. `gameStore.ts` owns one game: `dispatch` steps the engine, passes the events to the attached views, and publishes a snapshot (time and messages) that components read with `useSyncExternalStore`. `keys.ts` maps key presses to commands; the engine never sees a key.
+- **`spike/`** is phase 1's throwaway CSS 3D measurement. It is not part of the game and goes when phase 3 has a real renderer.
+- **Keyboard rule:** keys are heard only while the map has focus; a key that means a command is consumed with `preventDefault`, and every other key passes through.
+
+### Directory structure
+
+```
+src/
+  engine/                     # rng, types, level, game, index.ts; no DOM, no React
+  render/
+    view.ts                   # the View type
+    text/                     # renderText (state -> rows), createTextView (rows -> DOM)
+  app/
+    main.tsx, gameStore.ts, GameContext.ts, keys.ts, messages.ts
+    components/<Name>/        # <Name>.tsx + <Name>.module.scss
+    styles/                   # _tokens.scss, global.scss
+  test/                       # test helpers; not shipped
+spike/                        # throwaway CSS 3D measurement
+docs/                         # PLAN.md, IDEAS.md
+.github/workflows/ci.yml
+```
+
+## Code style
+
+- TypeScript `strict`. No `any`; use `unknown` and narrow. Use `import type` for type-only imports. Prefer `type` aliases to `interface`, and string-literal unions to `enum`. Avoid non-null assertions (`!`); handle the null.
+- Relative imports have no file extension (Vite resolves them).
+- The engine's exported types are its documentation: give each field a TSDoc comment where its unit, range, or meaning isn't obvious from its name.
+- Single quotes. Arrow functions for components and callbacks. Destructure props.
+- **Named exports only.** Config files are exempt.
+- One component per file. Name variables in camelCase.
+- Semantic HTML. Always provide `alt` text on images and `aria-label` on interactive elements without visible text.
+- Plain string `className`s use quotes, never braces: `className='intro'`, not `className={'intro'}`. Use braces only for computed values. Prefer `classNames` over template-literal class interpolation.
+- Use `!= null` instead of `!!` for boolean coercion.
+- Event handlers: `onClick={() => fn()}` and `onClick={fn}` are not equivalent (React passes the event as the first argument). Check the callee's signature before "simplifying" a wrapper; when in doubt, leave it.
+- UI labels are sentence case, never Title Case Per Word.
+- Keep edits scoped to the task. No unrelated refactors or "cleanups" in the same change.
+- Generated or scripted code reads like hand-written code: no needless wrappers, and indentation exactly one level per nesting.
+
+## Styling
+
+The shell uses Sass with CSS modules, as in fourfightingfoxes:
+
+- Every component imports **only** its co-named `<Name>.module.scss`. Shared styles are explicit Sass partials that modules `@use`/`@forward`.
+- camelCase class names in modules (`.pageTitle`).
+- Use tokens from the variables-only `_tokens.scss`; avoid one-off values.
+- Space and position siblings with flex/grid `gap`, not child margins, wherever a flex or grid container fits.
+- New transitions default to `0.2s`, and are disabled under `prefers-reduced-motion`.
+- `border-radius: 50%` only on square elements.
+- Write CSS animations and transitions as longhands (`animation-duration`, `transition-property`, …) when the name comes from another class. The production minifier rewrites an `animation` shorthand without a name to `animation: none`, silently dropping the duration.
+- Do not invent classes that don't exist.
+
+## Testing and validation
+
+- **Vitest** (`pnpm test`): co-locate tests with the code they cover (`name.test.ts` next to `name.ts`).
+  - Engine tests, and any test of a pure function, run in the `node` environment (`// @vitest-environment node`). If an engine test needs jsdom, the engine has stopped being headless.
+  - Determinism is tested directly: the same seed and commands give equal states and events, and a game saved and loaded partway continues identically.
+  - View and component tests run in jsdom. Use Testing Library and `@testing-library/user-event` for interaction. Cover StrictMode (mount, unmount, mount) so no view is drawn twice.
+- Validate before shipping: run lint, typecheck, tests, and the build before calling anything done. How the game looks and feels is checked by Jason on his own `pnpm dev`; don't start a second dev server on the same port.
+- Skip re-running the test suite for style-only changes.
 
 ## Git
 
-- **Never commit or push without Jason's explicit approval.**
+- **Never commit or push without Jason's explicit approval.** Pushing a branch, opening a PR, and merging each need his go-ahead too.
 - Commit email for this repo is `jason@fourfightingfoxes.com` (repo-local git config).
-- Work happens on feature branches and lands through GitHub pull requests.
+- Work happens on feature branches off an up-to-date `main` (`git switch -c <descriptive-branch>`) and lands through GitHub pull requests. CI (`.github/workflows/ci.yml`) runs lint, typecheck, test, and build on every PR.
+- Approval like "looks good, ship it" means commit and push the feature branch for its PR, not merge.
+- **Merging** (only on Jason's explicit go-ahead): squash and merge (`gh pr merge <n> --squash`), so `main` keeps one commit per PR. Then delete the branch locally and on GitHub: a squash merge shares no ancestry with the branch, so confirm `git diff <branch> origin/main` is empty before `git branch -D`. Finally switch to `main` and fast-forward it to `origin/main`.
 - Explain and confirm before any destructive git operation.

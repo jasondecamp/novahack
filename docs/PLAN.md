@@ -69,7 +69,7 @@ A working draft. Each author has two names, both made up for this world and not 
 - **Difficulty.** Three things set it. Distance from the entrance: each branch gets harder the further in it goes, and one that leaves the void deeper starts a little harder. The number of the five items the player holds: each one taken makes what remains harder. And, least of the three, the player's level, so that growing stronger still feels like growing stronger.
 - **Balance.** Difficulty may vary between combinations of race, role, and god, but none may be overpowered and none impossible: there should be many ways to play that all feel fun and workable. This is checked, not assumed, by playtesting and by simulation. Because the engine is headless and seeded, scripted players can run thousands of games across every combination and report how far each gets and what kills it.
 - **A god's home ground.** A worshipper finds their god's branch easier and the rivals' harder, but nothing is coded to make it so. It follows from the content: the strengths a god confers happen to exploit the weaknesses of the creatures there. Hand-designed set-piece levels sit at fixed points among the generated ones.
-- **Levels grow with distance from the entrance.** The first level is 80 by 20 and levels widen the further in they are, so each branch starts small. This is a working choice, open to change. The largest is the biggest that shows whole on common desktop screens, provisionally 160 by 40 until the phase 1 spike confirms it. On a smaller screen the map runs off the edge and the view follows the player.
+- **Levels grow with distance from the entrance.** The first level is 80 by 20 and levels widen the further in they are, so each branch starts small. This is a working choice, open to change. The largest is 160 by 40, the biggest that shows whole on common desktop screens with glyphs still comfortable to read. On a smaller screen the map runs off the edge and the view follows the player.
 - **Winning.** Take the glyph from the boss at the bottom of the final branch, then survive the climb back to the dungeon entrance.
 - **Character creation.** Before a run the player picks a race, a role, and a portrait. Every race can take every role.
 - **Roles.** There are 7 to begin with and more can follow. Each name is one plain word that works in any genre.
@@ -96,6 +96,7 @@ A working draft. Each author has two names, both made up for this world and not 
 
 - **ASCII glyphs are the graphics.** No sprite tiles on the map.
 - **MVP renderer: CSS "glyphs in the world".** The level is still a grid, but extruded with CSS 3D transforms: walls are blocks faced with `#`, the floor is tiled with `.`, and a creature is its letter standing on its tile. The glyphs are real DOM text.
+- **Planes of text, not a tile per glyph.** Everything coplanar is one block of text with one 3D transform: the floor is one element, the wall tops another, and each row's south-facing wall faces a strip. Only things that stand up or move on their own (creatures, the player, later items) are separate elements. The phase 1 spike showed that giving each glyph its own transformed element does not scale; see [The CSS 3D spike](#the-css-3d-spike).
 - **MVP twist: living typography.** Because the glyphs are text, CSS carries state. Weight, slant, colour, spacing, and motion say what a thing is doing: a wounded creature thins, an enraged one goes bold italic, something invisible flickers.
 - **Later renderer: ASCII shader.** A rebuilt visual engine that renders real 3D geometry and converts it to characters in a shader, where the shader is told which symbol belongs to each creature and surface, so a dragon is still drawn predominantly in `D`. This replaces the view, not the engine.
 
@@ -110,7 +111,7 @@ A working draft. Each author has two names, both made up for this world and not 
 - **Name.** The front-runner is Nova*Hack, with an animated asterisk in the logo. Other directions considered: "descent", "the crawl", and names that echo the "-hack" lineage. Candidates so far include Crawlspace, Nethercrawl, Below the Baseline, Glyph Descent, and Greater Than.
 - **Multiplayer model.** The goal is live co-op in one dungeon. A ticking world (the dungeon advances on a clock and each action has a cooldown) is the closest fit so far but doesn't feel right yet. Alternatives on the table: simultaneous turns with a timer, and local sync (players act freely while apart and share turns only when on the same level). Asynchronous play (finding the remains of other players' runs, shared daily seeds) is cheaper and could come first. react-pong's two-player server (Cloudflare Workers and Durable Objects, with the room logic in plain TypeScript) is the reference for hosting.
 - **Camera.** Tilted top-down keeps the level readable and the controls unchanged. A "look" mode that drops to eye level is a possible addition.
-- **CSS 3D limits.** DOM text in 3D will strain at some glyph count. A throwaway spike in phase 1 measures frame time and glyph legibility at the largest level size, on 1920 by 1080 and 1440 by 900, before anything is built on it.
+- **Typography inside a plane.** The spike styled creatures, which are their own elements. Terrain that carries state (a scorched floor, a cracked wall) has to be styled inside a block of text, and editing that block when terrain is destroyed redraws it. Both are untested at a full level's size; phase 3 measures them.
 - **Races.** What each one changes in play.
 - **The player's marker.** Outline, ring, or both, and whether the outline's colour comes from the god or is a second colour of the role. Phase 3 puts them side by side and compares them on five things: whether the letter's shape survives at the smallest glyph size of the largest level; whether an outline is mistaken for a heavier weight, since weight carries state; whether the player can be found at a glance among creatures wearing the same letter; whether a hollow or ringed invisible player can still be found; and whether each holds up on the void's paper, on the darker branches, and under colour-blindness simulation.
 - **The authors.** The gifts and prices in the draft table, which are not final.- **Hosting.** Where the game is deployed.
@@ -118,7 +119,7 @@ A working draft. Each author has two names, both made up for this world and not 
 
 ## Phases
 
-Nothing has started.
+Phase 1 is built and awaiting review. Nothing else has started.
 
 ### To the first playable
 
@@ -141,3 +142,26 @@ A short dungeon that can be won, with every core system present in thin form.
 ### Beyond
 
 11. Multiplayer, generative content, and the shader renderer, in an order to be decided.
+
+## The CSS 3D spike
+
+Phase 1's throwaway measurement, in `spike/` (open `/spike/?w=160&h=40&mode=planes` under `pnpm dev`). It draws a generated level with 80 creatures and times three kinds of frame: idle, a turn (a dozen creatures move and change weight, slant, and colour), and a camera pan. It is kept until phase 3 has a real renderer to measure instead.
+
+Measured on 30 December 2026 in Chrome on a 120 Hz display (8.3 ms a frame is the best possible), in a 1512 by 828 viewport. Times are the average frame.
+
+| Structure | Level | Elements | Turn | Pan |
+|---|---|---|---|---|
+| A tile per glyph | 80 by 20 | 656 | 12.3 ms | 10.0 ms |
+| A tile per glyph | 160 by 40 | 3,887 | 111.9 ms | 109.3 ms |
+| A tile per glyph | 200 by 50 | 6,395 | 263.5 ms | 231.9 ms |
+| Planes of text | 80 by 20 | 90 | 8.4 ms | 8.3 ms |
+| Planes of text | 160 by 40 | 107 | 8.3 ms | 8.3 ms |
+| Planes of text | 200 by 50 | 117 | 8.3 ms | 8.3 ms |
+
+What it settled:
+
+- **A tile per glyph fails.** It is smooth only at the smallest level and falls to about 9 frames a second at 160 by 40. The cost grows with the number of transformed elements, each of which the browser composites separately.
+- **Planes of text hold the full frame rate at every size**, because a level is then about a hundred elements however large it is.
+- **Speed no longer limits the level size; legibility does.** With the level fitted to the viewport's width, a glyph is 13.5 px at 160 by 40 and 10.8 px at 200 by 50. Scaled to other widths, 160 by 40 gives about 17 px on a 1920-wide screen and 13 px on a 1440-wide one, and 200 by 50 gives about 14 px and 10 px. 160 by 40 stays readable on a laptop; 200 by 50 does not.
+
+Not yet checked: a real 1920 by 1080 screen (the glyph sizes above are scaled from the 1512-wide measurement), other browsers, and slower machines.

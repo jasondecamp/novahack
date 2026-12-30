@@ -1,0 +1,11 @@
+@use '../../styles/tokens';
+
+.messages {
+  display: flex;
+  flex-direction: column;
+  gap: tokens.$space-xs;
+  min-height: 5lh;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
