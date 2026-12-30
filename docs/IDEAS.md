@@ -6,15 +6,24 @@ Ideas that aren't committed to. When one is adopted it moves to [PLAN.md](PLAN.m
 
 - **Depth layers.** Stack dungeon levels as parallax layers so you can see faintly down the stairs to the level below. The desktop-vr (`parallax-display`) library could drive the view from head tracking.
 - **Generated fonts.** Each run gets its own AI-generated glyph set, so `@` and every creature look different each crawl.
-- **Portrait reveal.** The map stays ASCII, but examining a glyph shows an AI-generated picture of what it "really" is.
 - **Lit glyphs.** Lighting chooses denser characters or heavier weights: a torch-lit wall reads `#` and a dim one reads `:`.
 - **Look mode.** Drop the camera from the tilted map view to eye level to look down a corridor.
+- **Minimap.** An overview of the whole level for screens too small to show it all.
 
-(Living typography started on this list and is now the MVP's twist; see PLAN.md.)
+(Living typography and pictures shown on inspection started on this list and are now in PLAN.md.)
 
 ## Player
 
-- **Avatar at the start of a crawl.** Use the avatar creator ([jasondecamp/avatar](https://github.com/jasondecamp/avatar)) to make the player's character before each run.
+- **Generated portraits.** The player edits a short description, which starts with some random variation, and an image generator built into the game turns it into a portrait unique to that run.
+
+## Systems
+
+- **Item quality.** Items come in tiers (common, uncommon, rare, epic, legendary), which typography could show without a colour code.
+- **Writing on the floor.** The player writes words into the dungeon floor and creatures react to what they read. The words are real text in the world.
+- **Mixing.** Combine potions and other items to make new ones, with results that have to be discovered.
+- **Light and noise.** Carried light and the sound of actions decide what notices you, so sneaking is a way to play.
+- **Spreading terrain.** Fire, water, and gas move across a level and react with each other and with items.
+- **Factions.** Groups of creatures hold grudges and loyalties toward each other and toward the player.
 
 ## Generative content
 
