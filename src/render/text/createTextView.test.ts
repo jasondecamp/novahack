@@ -1,17 +1,15 @@
-import { createGame, getPlayer, step } from '../../engine';
+import { createGame, step } from '../../engine';
+import { testRoom, withLevel } from '../../test/withLevel';
 import { createTextView } from './createTextView';
 import { renderText } from './renderText';
 
 const rowsOf = (container: HTMLElement) => [...container.children].map((row) => row.textContent);
 
 describe('createTextView', () => {
-  const start = () => {
-    const state = createGame({ seed: 1 });
-    const player = getPlayer(state);
-    player.x = 5;
-    player.y = 3;
+  const start = (x = 14, y = 5) => {
+    const state = withLevel(createGame({ seed: 1 }), testRoom, x, y);
     const container = document.createElement('div');
-    const view = createTextView(container);
+    const view = createTextView(container, { rememberedClass: 'remembered' });
     view.draw(state);
     return { state, container, view };
   };
@@ -24,17 +22,41 @@ describe('createTextView', () => {
   it('keeps up with the game from its events alone', () => {
     const { state, container, view } = start();
     view.apply(state, step(state, { type: 'dig', dx: 1, dy: 0 }));
-    view.apply(state, step(state, { type: 'move', dx: 1, dy: 1 }));
+    view.apply(state, step(state, { type: 'move', dx: 1, dy: 0 }));
+    view.apply(state, step(state, { type: 'move', dx: -1, dy: 1 }));
     expect(rowsOf(container)).toEqual(renderText(state));
   });
 
-  it('rewrites only the rows an event touched', () => {
-    const { state, container, view } = start();
-    const untouched = container.children[8];
-    if (untouched == null) throw new Error('Expected a ninth row.');
-    untouched.textContent = 'marked';
-    view.apply(state, step(state, { type: 'move', dx: 0, dy: -1 }));
-    expect(untouched.textContent).toBe('marked');
+  it('marks what is remembered but out of sight', () => {
+    const { state, container, view } = start(1, 1);
+    for (let moves = 0; moves < 20; moves += 1) view.apply(state, step(state, { type: 'move', dx: 1, dy: 0 }));
+    expect(container.querySelector('.remembered')?.textContent).toContain('#');
+  });
+
+  it('leaves alone the rows that read the same as before', () => {
+    const state = createGame({ seed: 1 });
+    const container = document.createElement('div');
+    const view = createTextView(container);
+    view.draw(state);
+    const before = [...container.children].map((row) => row.firstChild);
+    const text = rowsOf(container);
+
+    const events = [{ dx: 1, dy: 0 } as const, { dx: -1, dy: 0 } as const, { dx: 0, dy: 1 } as const]
+      .flatMap((direction) => step(state, { type: 'move', ...direction }));
+    expect(events.some((event) => event.type === 'moved')).toBe(true);
+    view.apply(state, events);
+
+    const unchanged = rowsOf(container).flatMap((row, y) => (row === text[y] ? [y] : []));
+    expect(unchanged.length).toBeGreaterThan(0);
+    expect(unchanged.length).toBeLessThan(text.length);
+    unchanged.forEach((y) => expect(container.children[y]?.firstChild).toBe(before[y]));
+  });
+
+  it('draws the new level on arriving, at its new size', () => {
+    const { state, container, view } = start(17, 6);
+    view.apply(state, step(state, { type: 'descend' }));
+    expect(container.children).toHaveLength(state.level.height);
+    expect(rowsOf(container)).toEqual(renderText(state));
   });
 
   it('draws again without doubling up, and removes everything on destroy', () => {

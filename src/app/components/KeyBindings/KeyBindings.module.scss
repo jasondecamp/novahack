@@ -1,0 +1,45 @@
+@use '../../styles/tokens';
+
+.keyBindings {
+  display: flex;
+  flex-direction: column;
+  gap: tokens.$space-m;
+  font-size: tokens.$font-size-s;
+}
+
+.presets {
+  display: flex;
+  gap: tokens.$space-s;
+}
+
+.commands {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  gap: tokens.$space-s tokens.$space-l;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.command {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: tokens.$space-m;
+}
+
+.label {
+  color: tokens.$color-ink-muted;
+}
+
+.keys {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: tokens.$space-xs;
+}
+
+.key {
+  font-family: tokens.$font-map;
+}

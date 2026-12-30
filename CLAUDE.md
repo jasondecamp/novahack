@@ -32,11 +32,13 @@ These are settled, and `eslint.config.js` enforces the first three:
 
 - **`src/engine/`** is the game. `createGame({ seed })` returns the state, and `step(state, command)` changes it in place and returns the events of that step.
   - State is plain data that survives `JSON.stringify`, random streams included, so saving, replaying, and syncing are one mechanism.
-  - `rng.ts` gives independent streams from one seed (`layout`, `content`, `play`), so drawing more randomness for one purpose never shifts another.
-  - Every action costs game time, scaled by the actor's speed. An action that does nothing costs none.
-  - Terrain can change. A level marks the tiles a rule has made indestructible (`fixed`).
-- **`src/render/`** holds the views. `view.ts` is the interface every one implements: `draw(state)`, `apply(state, events)`, `destroy()`. `text/` is the plain 2D text view. It may import the engine; it never imports React or the shell.
-- **`src/app/`** is the React shell. `gameStore.ts` owns one game: `dispatch` steps the engine, passes the events to the attached views, and publishes a snapshot (time and messages) that components read with `useSyncExternalStore`. `keys.ts` maps key presses to commands; the engine never sees a key.
+  - `rng.ts` gives independent streams from one seed (`content`, `play`, and `layout:<depth>` for each level), so drawing more randomness for one purpose never shifts another. A level's layout follows from the seed and its depth alone.
+  - `generate.ts` builds a level of rooms and corridors. Every open tile is reachable from the start, and there is one flight of stairs.
+  - `sight.ts` is symmetric shadowcasting: between two open tiles, each sees the other or neither does. A level records what is `visible` now and what has been `seen`.
+  - Every action costs game time, scaled by the actor's speed. An action that does nothing costs none. After the player acts, `step` gives every other actor the turns that fall before the player's next one.
+  - Terrain can change. A level marks the tiles a rule has made indestructible (`fixed`): its boundary and its stairs.
+- **`src/render/`** holds the views. `view.ts` is the interface every one implements: `draw(state)`, `apply(state, events)`, `destroy()`. `text/` is the plain 2D text view, which shows what the player sees and, marked apart, what they remember. It may import the engine; it never imports React or the shell.
+- **`src/app/`** is the React shell. `gameStore.ts` owns one game: `dispatch` steps the engine, passes the events to the attached views, and publishes a snapshot (time and messages) that components read with `useSyncExternalStore`. `keyMap.ts` holds the commands a key can be bound to, the default and vi-keys presets, and rebinding; `useKeyMap.ts` remembers the player's bindings in `localStorage`. The engine never sees a key.
 - **`spike/`** is phase 1's throwaway CSS 3D measurement. It is not part of the game and goes when phase 3 has a real renderer.
 - **Keyboard rule:** keys are heard only while the map has focus; a key that means a command is consumed with `preventDefault`, and every other key passes through.
 
@@ -44,15 +46,15 @@ These are settled, and `eslint.config.js` enforces the first three:
 
 ```
 src/
-  engine/                     # rng, types, level, game, index.ts; no DOM, no React
+  engine/                     # rng, types, level, generate, sight, game, index.ts; no DOM, no React
   render/
     view.ts                   # the View type
-    text/                     # renderText (state -> rows), createTextView (rows -> DOM)
+    text/                     # renderText (state -> rows of runs), createTextView (rows -> DOM)
   app/
-    main.tsx, gameStore.ts, GameContext.ts, keys.ts, messages.ts
+    main.tsx, gameStore.ts, GameContext.ts, keyMap.ts, useKeyMap.ts, messages.ts
     components/<Name>/        # <Name>.tsx + <Name>.module.scss
     styles/                   # _tokens.scss, global.scss
-  test/                       # test helpers; not shipped
+  test/                       # test helpers (playCommands, withLevel); not shipped
 spike/                        # throwaway CSS 3D measurement
 docs/                         # PLAN.md, IDEAS.md
 .github/workflows/ci.yml
@@ -91,6 +93,7 @@ The shell uses Sass with CSS modules, as in fourfightingfoxes:
 
 - **Vitest** (`pnpm test`): co-locate tests with the code they cover (`name.test.ts` next to `name.ts`).
   - Engine tests, and any test of a pure function, run in the `node` environment (`// @vitest-environment node`). If an engine test needs jsdom, the engine has stopped being headless.
+  - A test that needs to know where the walls are swaps in a level drawn as text (`src/test/withLevel.ts`) instead of depending on what a seed generates.
   - Determinism is tested directly: the same seed and commands give equal states and events, and a game saved and loaded partway continues identically.
   - View and component tests run in jsdom. Use Testing Library and `@testing-library/user-event` for interaction. Cover StrictMode (mount, unmount, mount) so no view is drawn twice.
 - Validate before shipping: run lint, typecheck, tests, and the build before calling anything done. How the game looks and feels is checked by Jason on his own `pnpm dev`; don't start a second dev server on the same port.

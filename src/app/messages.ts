@@ -9,6 +9,10 @@ export const describeEvent = (event: GameEvent): string | undefined => {
       return 'The wall crumbles.';
     case 'resisted':
       return 'This wall will not break.';
+    case 'descended':
+      return `You go down to level ${event.depth}.`;
+    case 'noStairs':
+      return 'There are no stairs here.';
     default:
       return undefined;
   }

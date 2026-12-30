@@ -6,10 +6,11 @@ export type RngState = { state: number };
 
 /**
  * Independent streams drawn from one seed, so that using more randomness for
- * one purpose never shifts another: the seed alone fixes a level's layout,
- * whatever fills it and however the run is played.
+ * one purpose never shifts another. A stream is named for its purpose:
+ * `layout:3` builds level 3 and nothing else, so the seed alone fixes a
+ * level's layout, whatever fills it and however the run is played.
  */
-export type StreamName = 'layout' | 'content' | 'play';
+export type StreamName = 'content' | 'play' | `layout:${number}`;
 
 // FNV-1a over the stream's name, folded into the seed.
 const hashName = (seed: number, name: string) => {

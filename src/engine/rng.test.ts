@@ -3,15 +3,16 @@ import { createStream, nextRandom, randomInt } from './rng';
 
 describe('rng', () => {
   it('repeats for the same seed and stream', () => {
-    const first = createStream(42, 'layout');
-    const second = createStream(42, 'layout');
+    const first = createStream(42, 'layout:1');
+    const second = createStream(42, 'layout:1');
     const draws = (rng: typeof first) => Array.from({ length: 20 }, () => nextRandom(rng));
     expect(draws(first)).toEqual(draws(second));
   });
 
   it('gives each stream and each seed its own sequence', () => {
-    expect(nextRandom(createStream(42, 'layout'))).not.toBe(nextRandom(createStream(42, 'content')));
-    expect(nextRandom(createStream(42, 'layout'))).not.toBe(nextRandom(createStream(43, 'layout')));
+    expect(nextRandom(createStream(42, 'layout:1'))).not.toBe(nextRandom(createStream(42, 'layout:2')));
+    expect(nextRandom(createStream(42, 'layout:1'))).not.toBe(nextRandom(createStream(42, 'content')));
+    expect(nextRandom(createStream(42, 'layout:1'))).not.toBe(nextRandom(createStream(43, 'layout:1')));
   });
 
   it('stays in [0, 1)', () => {

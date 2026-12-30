@@ -1,0 +1,159 @@
+import type { Command, Step } from '../engine';
+
+const directions = {
+  North: { dx: 0, dy: -1 },
+  NorthEast: { dx: 1, dy: -1 },
+  East: { dx: 1, dy: 0 },
+  SouthEast: { dx: 1, dy: 1 },
+  South: { dx: 0, dy: 1 },
+  SouthWest: { dx: -1, dy: 1 },
+  West: { dx: -1, dy: 0 },
+  NorthWest: { dx: -1, dy: -1 },
+} as const satisfies Record<string, { dx: Step; dy: Step }>;
+
+type Direction = keyof typeof directions;
+
+/** Everything the player can bind a key to. */
+export type CommandId = `move${Direction}` | `dig${Direction}` | 'wait' | 'descend';
+
+/**
+ * Which keys mean which command. A key is a `KeyboardEvent.code`, with
+ * `Shift+` in front if Shift is held: the physical key, whatever the layout.
+ */
+export type KeyMap = Record<CommandId, string[]>;
+
+const directionNames = Object.keys(directions) as Direction[];
+
+/** Every command, in the order the settings list them. */
+export const commandIds: readonly CommandId[] = [
+  ...directionNames.map((name) => `move${name}` as const),
+  ...directionNames.map((name) => `dig${name}` as const),
+  'wait',
+  'descend',
+];
+
+const directionLabels: Record<Direction, string> = {
+  North: 'north',
+  NorthEast: 'north-east',
+  East: 'east',
+  SouthEast: 'south-east',
+  South: 'south',
+  SouthWest: 'south-west',
+  West: 'west',
+  NorthWest: 'north-west',
+};
+
+export const commandLabel = (id: CommandId) => {
+  if (id === 'wait') return 'Wait';
+  if (id === 'descend') return 'Go down stairs';
+  const dig = id.startsWith('dig');
+  const name = id.slice(dig ? 'dig'.length : 'move'.length) as Direction;
+  return `${dig ? 'Dig' : 'Move'} ${directionLabels[name]}`;
+};
+
+/** The engine command a binding stands for. The engine never sees a key. */
+export const commandFor = (id: CommandId): Command => {
+  if (id === 'wait') return { type: 'wait' };
+  if (id === 'descend') return { type: 'descend' };
+  const type = id.startsWith('dig') ? 'dig' : 'move';
+  const direction = directions[id.slice(type.length) as Direction];
+  return { type, ...direction };
+};
+
+const build = (keys: Record<Direction, string[]>, wait: string[]): KeyMap => {
+  const keyMap = { wait, descend: ['Shift+Period'] } as KeyMap;
+  directionNames.forEach((name) => {
+    keyMap[`move${name}`] = [...keys[name]];
+    keyMap[`dig${name}`] = keys[name].map((key) => `Shift+${key}`);
+  });
+  return keyMap;
+};
+
+/** The default: the arrow keys and the number pad, with Shift to dig. */
+export const defaultKeyMap = (): KeyMap => build({
+  North: ['ArrowUp', 'Numpad8'],
+  NorthEast: ['Numpad9'],
+  East: ['ArrowRight', 'Numpad6'],
+  SouthEast: ['Numpad3'],
+  South: ['ArrowDown', 'Numpad2'],
+  SouthWest: ['Numpad1'],
+  West: ['ArrowLeft', 'Numpad4'],
+  NorthWest: ['Numpad7'],
+}, ['Period', 'Numpad5']);
+
+/** The letters the vi editor moves with, which the genre grew up on. */
+export const viKeyMap = (): KeyMap => build({
+  North: ['KeyK'],
+  NorthEast: ['KeyU'],
+  East: ['KeyL'],
+  SouthEast: ['KeyN'],
+  South: ['KeyJ'],
+  SouthWest: ['KeyB'],
+  West: ['KeyH'],
+  NorthWest: ['KeyY'],
+}, ['Period']);
+
+type KeyPress = { code: string; shiftKey: boolean; ctrlKey: boolean; altKey: boolean; metaKey: boolean };
+
+const modifierCodes = /^(Shift|Control|Alt|Meta|OS)(Left|Right)$/;
+
+/**
+ * The name of a key press, or nothing if it can't be bound: a modifier on
+ * its own, or a combination the browser or the system may want.
+ */
+export const keyOf = ({ code, shiftKey, ctrlKey, altKey, metaKey }: KeyPress): string | undefined => {
+  if (ctrlKey || altKey || metaKey || code === '' || modifierCodes.test(code)) return undefined;
+  return shiftKey ? `Shift+${code}` : code;
+};
+
+export const commandIdForKey = (keyMap: KeyMap, key: string): CommandId | undefined =>
+  commandIds.find((id) => keyMap[id].includes(key));
+
+/** Binds a key to a command. A key means one thing, so any other command loses it. */
+export const bindKey = (keyMap: KeyMap, id: CommandId, key: string): KeyMap => {
+  const next = unbindKey(keyMap, key);
+  next[id] = [...next[id], key];
+  return next;
+};
+
+/** Takes a key away from whichever command has it. */
+export const unbindKey = (keyMap: KeyMap, key: string): KeyMap => {
+  const next = {} as KeyMap;
+  commandIds.forEach((id) => {
+    next[id] = keyMap[id].filter((bound) => bound !== key);
+  });
+  return next;
+};
+
+const codeLabels: Record<string, string> = {
+  ArrowUp: 'Up arrow',
+  ArrowDown: 'Down arrow',
+  ArrowLeft: 'Left arrow',
+  ArrowRight: 'Right arrow',
+  Period: '.',
+  Comma: ',',
+  Space: 'Space',
+  Enter: 'Enter',
+};
+
+/** A key as the settings show it: `Shift + Up arrow`, `Number pad 8`, `H`. */
+export const keyLabel = (key: string) => {
+  const shifted = key.startsWith('Shift+');
+  const code = shifted ? key.slice('Shift+'.length) : key;
+  const label = codeLabels[code]
+    ?? code.replace(/^Key/, '').replace(/^Digit/, '').replace(/^Numpad/, 'Number pad ');
+  return shifted ? `Shift + ${label}` : label;
+};
+
+/** Makes a key map of anything, such as what was saved: unknown commands and non-keys are dropped. */
+export const readKeyMap = (value: unknown): KeyMap | undefined => {
+  if (typeof value !== 'object' || value == null) return undefined;
+  const saved = value as Record<string, unknown>;
+  const keyMap = {} as KeyMap;
+  for (const id of commandIds) {
+    const keys = saved[id];
+    if (!Array.isArray(keys)) return undefined;
+    keyMap[id] = keys.filter((key): key is string => typeof key === 'string');
+  }
+  return keyMap;
+};
