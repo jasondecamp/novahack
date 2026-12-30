@@ -117,6 +117,18 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
     return advance > 0 ? advance : 0.6;
   };
 
+  // How far the middle of a glyph's ink is from the middle of its cell, as a
+  // share of the font's size: to the right if positive. Nothing where the
+  // browser can't measure ink.
+  const inkOffset = (glyph: string, weight: number) => {
+    if (typeof CanvasRenderingContext2D === 'undefined') return 0;
+    const context = document.createElement('canvas').getContext('2d');
+    if (context == null) return 0;
+    context.font = `${weight} 100px ${getComputedStyle(stage).fontFamily}`;
+    const measured = context.measureText(glyph);
+    return ((measured.actualBoundingBoxRight - measured.actualBoundingBoxLeft) / 2 - measured.width / 2) / 100;
+  };
+
   const makePlane = (layer: Layer) => {
     const plane = document.createElement('div');
     plane.className = `nh-plane nh-${layer}`;
@@ -170,9 +182,9 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
   // An actor stands on the middle of its tile, so a wall to the south hides
   // as little of it as it can, and stands steeply enough that its head stays
   // on its own tile instead of passing into a wall to the north.
-  const stand = (element: HTMLElement, x: number, y: number, forward = 0) => {
+  const stand = (element: HTMLElement, x: number, y: number, forward = 0, aside = 0) => {
     element.style.transform =
-      `translate3d(${x * tileWidth}px, ${(y - 0.5 + forward) * tileDepth}px, 0) rotateX(${-lean}deg)`;
+      `translate3d(${x * tileWidth + aside}px, ${(y - 0.5 + forward) * tileDepth}px, 0) rotateX(${-lean}deg)`;
   };
 
   const makeActor = () => {
@@ -209,7 +221,9 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
     grave.className = 'nh-grave';
     grave.textContent = '†';
     stand(burst, x, y);
-    stand(grave, x, y, graveForward);
+    // A font rarely draws a glyph dead centre in its cell, and the dot and
+    // the dagger are off by different amounts; the dagger is moved to match.
+    stand(grave, x, y, graveForward, (inkOffset('.', 400) - inkOffset('†', 700)) * glyphSize);
   };
 
   const glyphOf = (state: GameState, actor: { id: number; glyph: string }) =>
