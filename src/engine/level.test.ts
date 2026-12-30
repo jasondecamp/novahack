@@ -2,24 +2,27 @@
 import { isFixed, parseLevel, terrainAt } from './level';
 
 describe('level', () => {
-  const level = parseLevel(['####', '#.##', '#..#', '####']);
+  const level = parseLevel(['#####', '#.###', '#.>.#', '#####']);
 
   it('reads terrain from rows of text', () => {
-    expect(level.width).toBe(4);
+    expect(level.width).toBe(5);
     expect(level.height).toBe(4);
     expect(terrainAt(level, 1, 1)).toBe('floor');
     expect(terrainAt(level, 2, 1)).toBe('wall');
+    expect(terrainAt(level, 2, 2)).toBe('stairsDown');
   });
 
-  it('fixes the outer boundary and nothing else', () => {
+  it('fixes the outer boundary and the stairs, and nothing else', () => {
     expect(isFixed(level, 0, 2)).toBe(true);
-    expect(isFixed(level, 3, 3)).toBe(true);
+    expect(isFixed(level, 4, 3)).toBe(true);
+    expect(isFixed(level, 2, 2)).toBe(true);
     expect(isFixed(level, 2, 1)).toBe(false);
+    expect(isFixed(level, 1, 1)).toBe(false);
   });
 
   it('treats everything outside the level as fixed wall', () => {
     expect(terrainAt(level, -1, 0)).toBe('wall');
-    expect(terrainAt(level, 4, 0)).toBe('wall');
+    expect(terrainAt(level, 5, 0)).toBe('wall');
     expect(isFixed(level, 0, 9)).toBe(true);
   });
 

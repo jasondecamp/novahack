@@ -7,6 +7,7 @@ import { describeEvent } from './messages';
 export type GameSnapshot = {
   seed: number;
   time: number;
+  depth: number;
   /** The most recent messages, oldest first. */
   messages: readonly string[];
 };
@@ -24,13 +25,13 @@ const messageLimit = 5;
 /**
  * Owns one game. The map never goes through React: each step's events go
  * straight to the attached views, and React hears only when the snapshot
- * (time and messages) changes.
+ * (time, depth, and messages) changes.
  */
 export const createGameStore = (options: GameOptions): GameStore => {
   const state = createGame(options);
   const views = new Set<View>();
   const listeners = new Set<() => void>();
-  let snapshot: GameSnapshot = { seed: state.seed, time: state.time, messages: [] };
+  let snapshot: GameSnapshot = { seed: state.seed, time: state.time, depth: state.depth, messages: [] };
 
   const publish = (events: readonly GameEvent[]) => {
     const added = events.map(describeEvent).filter((message) => message != null);
@@ -38,6 +39,7 @@ export const createGameStore = (options: GameOptions): GameStore => {
     snapshot = {
       seed: state.seed,
       time: state.time,
+      depth: state.depth,
       messages: [...snapshot.messages, ...added].slice(-messageLimit),
     };
     listeners.forEach((listener) => listener());

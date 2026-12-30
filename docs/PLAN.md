@@ -119,14 +119,14 @@ A working draft. Each author has two names, both made up for this world and not 
 
 ## Phases
 
-Phase 1 is built and awaiting review. Nothing else has started.
+Phases 1 and 2 are built and awaiting review. Nothing else has started.
 
 ### To the first playable
 
 A short dungeon that can be won, with every core system present in thin form.
 
 1. **Scaffold and spike.** Tooling, CI, and the engine's skeleton: seeded random source, serialisable state, terrain that can change, commands in, events out. A 2D text view draws a hard-coded room inside an empty React shell. Alongside it, a throwaway spike measures CSS 3D at the largest level size and settles that size.
-2. **Walking.** One generated level, the player, movement, walls, field of view, stairs. The scheduler with time costs. The default key map and rebinding.
+2. **Walking.** One generated level, the player, movement, walls, field of view, stairs. The scheduler with time costs. The default key map and rebinding. As built, stairs lead only down and each new level replaces the last; going back up waits for phase 4, when levels are kept. Digging is a stand-in for destruction until phase 5 gives it real means.
 3. **3D view.** The CSS glyphs-in-the-world renderer on the same engine state, including the view that follows the player when the map is larger than the screen. The outline and the ring are compared as the player's marker, and the role colours are tested.
 4. **A dungeon.** Several levels that grow with depth and stay as they were left. Creatures from a data table with simple behaviour, combat, death, a new run, and the one-save rule. The first scripted player, and a harness that runs it over many seeds and reports the results; every later phase that adds a race, role, god, or system runs its combinations through it.
 5. **Things.** Items from a data table, inventory, identification, blessed and cursed, and the first interactions between systems.

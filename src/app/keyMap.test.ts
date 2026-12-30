@@ -1,0 +1,90 @@
+// @vitest-environment node
+import {
+  bindKey, commandFor, commandIdForKey, commandIds, commandLabel, defaultKeyMap, keyLabel, keyOf, readKeyMap, unbindKey,
+  viKeyMap,
+} from './keyMap';
+
+const press = (code: string, modifiers: Partial<Parameters<typeof keyOf>[0]> = {}) =>
+  keyOf({ code, shiftKey: false, ctrlKey: false, altKey: false, metaKey: false, ...modifiers });
+
+describe('keyOf', () => {
+  it('names a key by its position, with Shift in front', () => {
+    expect(press('ArrowLeft')).toBe('ArrowLeft');
+    expect(press('Period', { shiftKey: true })).toBe('Shift+Period');
+  });
+
+  it('leaves modifiers on their own and browser shortcuts alone', () => {
+    expect(press('ShiftLeft', { shiftKey: true })).toBeUndefined();
+    expect(press('KeyR', { metaKey: true })).toBeUndefined();
+    expect(press('ArrowLeft', { altKey: true })).toBeUndefined();
+  });
+});
+
+describe('the key maps', () => {
+  it('give every command a label and an engine command', () => {
+    expect(commandIds).toHaveLength(18);
+    expect(commandLabel('moveNorthEast')).toBe('Move north-east');
+    expect(commandLabel('digWest')).toBe('Dig west');
+    expect(commandLabel('descend')).toBe('Go down stairs');
+    expect(commandFor('moveNorthEast')).toEqual({ type: 'move', dx: 1, dy: -1 });
+    expect(commandFor('digSouth')).toEqual({ type: 'dig', dx: 0, dy: 1 });
+    expect(commandFor('wait')).toEqual({ type: 'wait' });
+  });
+
+  it('move with arrows and the number pad by default, and dig with Shift', () => {
+    const keyMap = defaultKeyMap();
+    expect(commandIdForKey(keyMap, 'ArrowLeft')).toBe('moveWest');
+    expect(commandIdForKey(keyMap, 'Numpad9')).toBe('moveNorthEast');
+    expect(commandIdForKey(keyMap, 'Shift+ArrowUp')).toBe('digNorth');
+    expect(commandIdForKey(keyMap, 'Shift+Period')).toBe('descend');
+    expect(commandIdForKey(keyMap, 'KeyQ')).toBeUndefined();
+  });
+
+  it('offer the vi keys as a preset', () => {
+    const keyMap = viKeyMap();
+    expect(commandIdForKey(keyMap, 'KeyH')).toBe('moveWest');
+    expect(commandIdForKey(keyMap, 'KeyY')).toBe('moveNorthWest');
+    expect(commandIdForKey(keyMap, 'Shift+KeyJ')).toBe('digSouth');
+  });
+
+  it('never bind one key to two commands, in either preset', () => {
+    [defaultKeyMap(), viKeyMap()].forEach((keyMap) => {
+      const keys = commandIds.flatMap((id) => keyMap[id]);
+      expect(new Set(keys).size).toBe(keys.length);
+    });
+  });
+});
+
+describe('rebinding', () => {
+  it('adds a key to a command and leaves the original map alone', () => {
+    const original = defaultKeyMap();
+    const next = bindKey(original, 'wait', 'KeyS');
+    expect(commandIdForKey(next, 'KeyS')).toBe('wait');
+    expect(commandIdForKey(original, 'KeyS')).toBeUndefined();
+  });
+
+  it('takes a key from the command that had it', () => {
+    const next = bindKey(defaultKeyMap(), 'wait', 'ArrowLeft');
+    expect(commandIdForKey(next, 'ArrowLeft')).toBe('wait');
+    expect(next.moveWest).toEqual(['Numpad4']);
+  });
+
+  it('removes a key', () => {
+    expect(commandIdForKey(unbindKey(defaultKeyMap(), 'ArrowLeft'), 'ArrowLeft')).toBeUndefined();
+  });
+
+  it('labels keys for people', () => {
+    expect(keyLabel('ArrowUp')).toBe('Up arrow');
+    expect(keyLabel('Shift+Numpad8')).toBe('Shift + Number pad 8');
+    expect(keyLabel('KeyH')).toBe('H');
+    expect(keyLabel('Shift+Period')).toBe('Shift + .');
+  });
+
+  it('reads back a saved map and refuses anything else', () => {
+    const saved: unknown = JSON.parse(JSON.stringify(viKeyMap()));
+    expect(readKeyMap(saved)).toEqual(viKeyMap());
+    expect(readKeyMap(null)).toBeUndefined();
+    expect(readKeyMap({ wait: ['Period'] })).toBeUndefined();
+    expect(readKeyMap({ ...viKeyMap(), wait: [3, 'Period'] })?.wait).toEqual(['Period']);
+  });
+});

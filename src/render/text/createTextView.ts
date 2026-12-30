@@ -1,44 +1,69 @@
 import type { GameEvent, GameState } from '../../engine';
 import type { View } from '../view';
-import { renderRow } from './renderText';
+import { renderRuns } from './renderText';
+
+export type TextViewOptions = {
+  /** The class given to stretches the player remembers but can't see now. */
+  rememberedClass?: string;
+};
 
 /**
  * The 2D text view: one element per row of the level, inside `container`.
- * After a step it rewrites only the rows the events touched.
+ * After a step it rewrites only the rows that now read differently.
  */
-export const createTextView = (container: HTMLElement): View => {
-  let rows: HTMLElement[] = [];
+export const createTextView = (container: HTMLElement, { rememberedClass }: TextViewOptions = {}): View => {
+  let rows: { element: HTMLElement; key: string }[] = [];
 
-  const draw = (state: GameState) => {
-    rows.forEach((row) => row.remove());
-    rows = Array.from({ length: state.level.height }, (_, y) => {
-      const row = document.createElement('div');
-      row.textContent = renderRow(state, y);
-      container.append(row);
-      return row;
-    });
+  const write = (state: GameState, y: number) => {
+    const row = rows[y];
+    if (row == null) return;
+    const runs = renderRuns(state, y);
+    const key = runs.map((run) => `${run.lit ? '+' : '-'}${run.text}`).join('');
+    if (key === row.key) return;
+    row.key = key;
+    row.element.replaceChildren(...runs.map((run) => {
+      const span = document.createElement('span');
+      span.textContent = run.text;
+      if (!run.lit && rememberedClass != null) span.className = rememberedClass;
+      return span;
+    }));
   };
 
-  const apply = (state: GameState, events: readonly GameEvent[]) => {
-    const touched = new Set<number>();
-    events.forEach((event) => {
-      if (event.type === 'moved') {
-        touched.add(event.fromY);
-        touched.add(event.toY);
-      } else if (event.type === 'terrainChanged') {
-        touched.add(event.y);
-      }
-    });
-    touched.forEach((y) => {
-      const row = rows[y];
-      if (row != null) row.textContent = renderRow(state, y);
-    });
-  };
-
-  const destroy = () => {
-    rows.forEach((row) => row.remove());
+  const clear = () => {
+    rows.forEach((row) => row.element.remove());
     rows = [];
   };
 
-  return { draw, apply, destroy };
+  const draw = (state: GameState) => {
+    clear();
+    rows = Array.from({ length: state.level.height }, () => {
+      const element = document.createElement('div');
+      container.append(element);
+      return { element, key: '' };
+    });
+    rows.forEach((_, y) => write(state, y));
+  };
+
+  const apply = (state: GameState, events: readonly GameEvent[]) => {
+    if (events.some((event) => event.type === 'descended')) {
+      draw(state);
+      return;
+    }
+    // Sight reaches across rows, so a change of sight checks every row; each
+    // is rewritten only if what it shows has changed.
+    if (events.some((event) => event.type === 'sightChanged')) {
+      rows.forEach((_, y) => write(state, y));
+      return;
+    }
+    events.forEach((event) => {
+      if (event.type === 'moved') {
+        write(state, event.fromY);
+        write(state, event.toY);
+      } else if (event.type === 'terrainChanged') {
+        write(state, event.y);
+      }
+    });
+  };
+
+  return { draw, apply, destroy: clear };
 };
