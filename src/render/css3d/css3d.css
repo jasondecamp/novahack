@@ -227,12 +227,13 @@
   100% { opacity: 0; transform: rotate(var(--nh-angle)) translateY(-1.7em) scaleY(1); }
 }
 
-/* The dagger falls from above the floor and settles with a small bounce.
-   The view delays it until the rest of the level has finished changing. */
+/* The dagger falls from above the floor, once the letter and its burst are
+   gone, and settles with a small bounce. */
 .nh-grave {
   font-weight: 700;
   animation-name: nh-drop;
   animation-duration: 0.6s;
+  animation-delay: 1.7s;
   animation-timing-function: ease-in;
   animation-fill-mode: backwards;
 }

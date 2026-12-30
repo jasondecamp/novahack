@@ -280,12 +280,14 @@ describe('createCss3dView', () => {
     expect(container.querySelector('.nh-ring')).toHaveClass('nh-out');
     expect(container.querySelector('.nh-stage')).not.toHaveClass('nh-settled');
 
-    // A burst of eight strokes, and a dagger that waits for the rest to finish.
+    // A burst of eight strokes, and a dagger to follow.
     expect(container.querySelectorAll('.nh-burst i')).toHaveLength(8);
     const grave = container.querySelector<HTMLElement>('.nh-grave');
     expect(grave).toHaveTextContent('†');
-    expect(grave?.style.transform).toBe(player?.style.transform);
-    expect(Number.parseFloat(grave?.style.animationDelay ?? '')).toBeGreaterThanOrEqual(1700);
+    // It stands on the same tile, a little forward of where the letter stood.
+    expect(grave?.style.transform).toContain('rotateX');
+    expect(grave?.style.transform).not.toBe(player?.style.transform);
+    expect(container.querySelector<HTMLElement>('.nh-burst')?.style.transform).toBe(player?.style.transform);
 
     expectInStep(container, state);
     expect(layerText(state, 'floor', 5).charAt(17)).toBe('.');

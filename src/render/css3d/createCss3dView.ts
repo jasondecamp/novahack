@@ -47,6 +47,11 @@ const tilt = 35;
  * edge, and it is foreshortened by only an eighth.
  */
 const lean = 65;
+/**
+ * How far forward of the middle of its tile the dagger stands, in tiles, so
+ * that its point comes down on the dot the floor is drawn with.
+ */
+const graveForward = 0.3;
 /** A level fits the stage when it fills this share of its width; the rest allows for perspective. */
 const fit = 0.86;
 /**
@@ -165,8 +170,9 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
   // An actor stands on the middle of its tile, so a wall to the south hides
   // as little of it as it can, and stands steeply enough that its head stays
   // on its own tile instead of passing into a wall to the north.
-  const stand = (element: HTMLElement, x: number, y: number) => {
-    element.style.transform = `translate3d(${x * tileWidth}px, ${(y - 0.5) * tileDepth}px, 0) rotateX(${-lean}deg)`;
+  const stand = (element: HTMLElement, x: number, y: number, forward = 0) => {
+    element.style.transform =
+      `translate3d(${x * tileWidth}px, ${(y - 0.5 + forward) * tileDepth}px, 0) rotateX(${-lean}deg)`;
   };
 
   const makeActor = () => {
@@ -188,8 +194,9 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
   };
 
   // Stands the burst and the dagger on the tile the player died on. The
-  // dagger waits until the last of the level has finished changing.
-  const markDeath = (state: GameState, x: number, y: number) => {
+  // dagger comes down as soon as the letter and its burst are gone, and is
+  // stood far enough forward for its point to land on the floor's dot.
+  const markDeath = (x: number, y: number) => {
     const burst = makeActor();
     burst.className = 'nh-burst';
     burst.setAttribute('aria-hidden', 'true');
@@ -201,10 +208,8 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
     const grave = makeActor();
     grave.className = 'nh-grave';
     grave.textContent = '†';
-    const furthest = Math.max(x, state.level.width - 1 - x, y, state.level.height - 1 - y);
-    grave.style.animationDelay = `${Math.max(1700, Math.min(2400, furthest * 45) + 1200)}ms`;
     stand(burst, x, y);
-    stand(grave, x, y);
+    stand(grave, x, y, graveForward);
   };
 
   const glyphOf = (state: GameState, actor: { id: number; glyph: string }) =>
@@ -234,7 +239,7 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
           dying.className = 'nh-dying';
           dying.textContent = glyphOf(state, actor);
           element.replaceChildren(dying);
-          markDeath(state, actor.x, actor.y);
+          markDeath(actor.x, actor.y);
         }
       } else {
         element.textContent = glyphOf(state, actor);
