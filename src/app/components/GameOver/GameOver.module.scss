@@ -1,0 +1,12 @@
+@use '../../styles/tokens';
+
+.gameOver {
+  display: flex;
+  align-items: center;
+  gap: tokens.$space-m;
+}
+
+.epitaph {
+  margin: 0;
+  font-family: tokens.$font-map;
+}

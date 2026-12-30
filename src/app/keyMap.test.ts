@@ -22,7 +22,8 @@ describe('keyOf', () => {
 
 describe('the key maps', () => {
   it('give every command a label and an engine command', () => {
-    expect(commandIds).toHaveLength(20);
+    expect(commandIds).toHaveLength(21);
+    expect(commandFor('ascend')).toEqual({ type: 'ascend' });
     expect(commandFor('zoomIn')).toBeUndefined();
     expect(commandLabel('zoomOut')).toBe('Zoom out');
     expect(commandLabel('moveNorthEast')).toBe('Move north-east');
@@ -39,6 +40,7 @@ describe('the key maps', () => {
     expect(commandIdForKey(keyMap, 'Numpad9')).toBe('moveNorthEast');
     expect(commandIdForKey(keyMap, 'Shift+ArrowUp')).toBe('digNorth');
     expect(commandIdForKey(keyMap, 'Shift+Period')).toBe('descend');
+    expect(commandIdForKey(keyMap, 'Shift+Comma')).toBe('ascend');
     expect(commandIdForKey(keyMap, 'Equal')).toBe('zoomIn');
     expect(commandIdForKey(keyMap, 'NumpadSubtract')).toBe('zoomOut');
     expect(commandIdForKey(keyMap, 'KeyQ')).toBeUndefined();

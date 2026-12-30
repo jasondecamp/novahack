@@ -1,6 +1,6 @@
-import { createGame, getPlayer, step } from '../../engine';
+import { createGame, step } from '../../engine';
 import type { GameState } from '../../engine';
-import { testRoom, withLevel } from '../../test/withLevel';
+import { addCreature, testRoom, withLevel } from '../../test/withLevel';
 import { createCss3dView } from './createCss3dView';
 import { layerText, sideText } from './layers';
 
@@ -65,12 +65,42 @@ describe('createCss3dView', () => {
     expect(sideText(state, 7).trim()).toBe('');
   });
 
-  it('wears the letter of the race it is told, lookalikes too', () => {
-    const { container, view } = start(5, 6);
-    view.setOptions({ glyph: 'D', decoys: 6 });
-    const letters = [...container.querySelectorAll('.nh-actor')].map((actor) => actor.textContent);
-    expect(letters).toHaveLength(7);
-    expect(new Set(letters)).toEqual(new Set(['D']));
+  it('wears the letter of the race it is told, and leaves creatures their own', () => {
+    const { state, container, view } = start(5, 6);
+    addCreature(state, 'orphan', 7, 6);
+    view.setOptions({ glyph: 'D' });
+    expect(container.querySelector('.nh-player')).toHaveTextContent('D');
+    expect(container.querySelector('.nh-actor:not(.nh-player)')).toHaveTextContent('o');
+  });
+
+  it('stands creatures in sight in the world, moves them, and takes away the dead', () => {
+    const { state, container, view } = start(5, 6);
+    const orphan = addCreature(state, 'orphan', 9, 6);
+    addCreature(state, 'widow', 18, 5);
+    view.draw(state);
+    const creatures = () => [...container.querySelectorAll<HTMLElement>('.nh-actor:not(.nh-player)')];
+    // The widow is walled in, out of sight.
+    expect(creatures().map((creature) => creature.textContent)).toEqual(['o']);
+
+    const before = creatures()[0]?.style.transform;
+    let events = step(state, { type: 'wait' });
+    for (let turn = 0; turn < 6 && !events.some((event) => event.type === 'moved'); turn += 1) {
+      view.apply(state, events);
+      events = step(state, { type: 'wait' });
+    }
+    view.apply(state, events);
+    expect(creatures()[0]?.style.transform).not.toBe(before);
+
+    orphan.hp = 1;
+    orphan.x = 6;
+    orphan.y = 6;
+    events = step(state, { type: 'move', dx: 1, dy: 0 });
+    for (let blows = 0; state.actors.includes(orphan) && blows < 40; blows += 1) {
+      view.apply(state, events);
+      events = step(state, { type: 'move', dx: 1, dy: 0 });
+    }
+    view.apply(state, events);
+    expect(creatures()).toHaveLength(0);
   });
 
   it('stands the player in the world as their own element', () => {
@@ -183,16 +213,6 @@ describe('createCss3dView', () => {
     view.zoomBy(2);
     view.apply(state, step(state, { type: 'descend' }));
     expect(zoomOf(container)).toBeCloseTo(1.44);
-  });
-
-  it('stands lookalikes near the player without touching the game', () => {
-    const { state, container, view } = start(5, 6);
-    const before = JSON.stringify(state);
-    view.setOptions({ decoys: 6 });
-    const lookalikes = [...container.querySelectorAll('.nh-actor:not(.nh-player)')];
-    expect(lookalikes).toHaveLength(6);
-    lookalikes.forEach((lookalike) => expect(lookalike).toHaveTextContent(getPlayer(state).glyph));
-    expect(JSON.stringify(state)).toBe(before);
   });
 
   it('removes everything on destroy', () => {

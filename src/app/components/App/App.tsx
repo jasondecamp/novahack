@@ -1,9 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import type { GameOptions, GameState } from '../../../engine';
 import { defaultDisplay } from '../../display';
 import { GameContext } from '../../GameContext';
 import { createGameStore } from '../../gameStore';
+import { dropSavedGame, keepSavedGame } from '../../savedGame';
 import { useKeyMap } from '../../useKeyMap';
 import { Display } from '../Display/Display';
+import { GameOver } from '../GameOver/GameOver';
 import { KeyBindings } from '../KeyBindings/KeyBindings';
 import { MapView } from '../MapView/MapView';
 import { Messages } from '../Messages/Messages';
@@ -11,17 +14,42 @@ import { Status } from '../Status/Status';
 import styles from './App.module.scss';
 
 type AppProps = {
-  /** The seed of the game to play. */
-  seed: number;
-  /** The level to start on, for measuring the view at a size. A real game starts on 1. */
-  depth?: number;
+  /** The game to open with: the options for a new one, or a saved one to carry on. */
+  game: GameOptions | GameState;
+  /** The seed for the run after this one. */
+  newSeed: () => number;
 };
 
-export const App = ({ seed, depth }: AppProps) => {
-  const [store] = useState(() => createGameStore({ seed, depth }));
+export const App = ({ game, newSeed }: AppProps) => {
+  const [store, setStore] = useState(() => createGameStore(game));
   const [display, setDisplay] = useState(defaultDisplay);
   const [keyMap, setKeyMap] = useKeyMap();
   const [showKeys, setShowKeys] = useState(false);
+
+  // The one save is written when the page is put away, not after every step:
+  // a whole dungeon is too much to write that often. A run that has ended is
+  // dropped at once, so death can't be undone by closing the page in time.
+  useEffect(() => {
+    const keep = () => keepSavedGame(store.getState());
+    const whenHidden = () => {
+      if (document.visibilityState === 'hidden') keep();
+    };
+    const unsubscribe = store.subscribe(() => {
+      if (store.getSnapshot().killedBy != null) dropSavedGame();
+    });
+    window.addEventListener('pagehide', keep);
+    document.addEventListener('visibilitychange', whenHidden);
+    return () => {
+      unsubscribe();
+      window.removeEventListener('pagehide', keep);
+      document.removeEventListener('visibilitychange', whenHidden);
+    };
+  }, [store]);
+
+  const startNewRun = () => {
+    dropSavedGame();
+    setStore(createGameStore({ seed: newSeed() }));
+  };
 
   return (
     <GameContext value={store}>
@@ -29,10 +57,11 @@ export const App = ({ seed, depth }: AppProps) => {
         <h1 className={styles.title}>NovaHack</h1>
         <MapView keyMap={keyMap} display={display} />
         <Display settings={display} onChange={setDisplay} />
+        <GameOver onNewRun={startNewRun} />
         <Messages />
         <Status />
         <p className={styles.help}>
-          Click the map to play. Find the stairs (&gt;) and take them down.
+          Click the map to play. Walk into a creature to attack it. Stairs lead down (&gt;) and back up (&lt;).
         </p>
         <button type='button' aria-expanded={showKeys} onClick={() => setShowKeys(!showKeys)}>
           {showKeys ? 'Hide key bindings' : 'Key bindings'}

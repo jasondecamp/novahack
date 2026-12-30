@@ -40,11 +40,12 @@ describe('generateLevel', () => {
     expect(generateLevel(9, 1).level.terrain).not.toEqual(generateLevel(9, 2).level.terrain);
   });
 
-  it('always joins every open tile to the start, with one flight of fixed stairs', () => {
+  it('always joins every open tile to the start, with one fixed flight of stairs each way', () => {
     for (let seed = 0; seed < 60; seed += 1) {
       for (const depth of [1, 5, 12]) {
         const { level, startX, startY } = generateLevel(seed, depth);
-        expect(terrainAt(level, startX, startY)).toBe('floor');
+        expect(terrainAt(level, startX, startY)).toBe('stairsUp');
+        expect(level.terrain.filter((terrain) => terrain === 'stairsUp')).toHaveLength(1);
 
         const open = level.terrain.filter((terrain) => terrain !== 'wall').length;
         expect(reachable(level, startX, startY).size).toBe(open);

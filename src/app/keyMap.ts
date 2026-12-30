@@ -14,7 +14,14 @@ const directions = {
 type Direction = keyof typeof directions;
 
 /** Everything the player can bind a key to. */
-export type CommandId = `move${Direction}` | `dig${Direction}` | 'wait' | 'descend' | 'zoomIn' | 'zoomOut';
+export type CommandId =
+  | `move${Direction}`
+  | `dig${Direction}`
+  | 'wait'
+  | 'descend'
+  | 'ascend'
+  | 'zoomIn'
+  | 'zoomOut';
 
 /**
  * Which keys mean which command. A key is a `KeyboardEvent.code`, with
@@ -30,6 +37,7 @@ export const commandIds: readonly CommandId[] = [
   ...directionNames.map((name) => `dig${name}` as const),
   'wait',
   'descend',
+  'ascend',
   'zoomIn',
   'zoomOut',
 ];
@@ -48,6 +56,7 @@ const directionLabels: Record<Direction, string> = {
 export const commandLabel = (id: CommandId) => {
   if (id === 'wait') return 'Wait';
   if (id === 'descend') return 'Go down stairs';
+  if (id === 'ascend') return 'Go up stairs';
   if (id === 'zoomIn') return 'Zoom in';
   if (id === 'zoomOut') return 'Zoom out';
   const dig = id.startsWith('dig');
@@ -62,6 +71,7 @@ export const commandLabel = (id: CommandId) => {
 export const commandFor = (id: CommandId): Command | undefined => {
   if (id === 'wait') return { type: 'wait' };
   if (id === 'descend') return { type: 'descend' };
+  if (id === 'ascend') return { type: 'ascend' };
   if (id === 'zoomIn' || id === 'zoomOut') return undefined;
   const type = id.startsWith('dig') ? 'dig' : 'move';
   const direction = directions[id.slice(type.length) as Direction];
@@ -72,6 +82,7 @@ const build = (keys: Record<Direction, string[]>, wait: string[]): KeyMap => {
   const keyMap = {
     wait,
     descend: ['Shift+Period'],
+    ascend: ['Shift+Comma'],
     zoomIn: ['Equal', 'NumpadAdd'],
     zoomOut: ['Minus', 'NumpadSubtract'],
   } as KeyMap;

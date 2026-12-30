@@ -1,9 +1,10 @@
 // @vitest-environment node
 import { playCommands } from '../test/playCommands';
-import { testRoom, withLevel } from '../test/withLevel';
+import { addCreature, testRoom, withLevel } from '../test/withLevel';
 import { createGame, getPlayer, step } from './game';
 import { generateLevel } from './generate';
 import { isVisible, terrainAt } from './level';
+import { creatureCount } from './populate';
 import type { Command, GameState } from './types';
 
 const route: Command[] = [
@@ -13,21 +14,31 @@ const route: Command[] = [
   { type: 'wait' },
   { type: 'move', dx: -1, dy: -1 },
   { type: 'move', dx: 1, dy: 1 },
+  { type: 'wait' },
+  { type: 'wait' },
 ];
 
 const inRoom = (x: number, y: number) => withLevel(createGame({ seed: 1 }), testRoom, x, y);
+const waits = (count: number): Command[] => Array.from({ length: count }, () => ({ type: 'wait' }));
 
 describe('createGame', () => {
   it('builds the same game from the same seed', () => {
     expect(createGame({ seed: 1234 })).toEqual(createGame({ seed: 1234 }));
   });
 
-  it('starts the player on open floor, seeing where they stand', () => {
+  it('starts the player on the stairs up, seeing where they stand, with creatures about but not near', () => {
     for (let seed = 0; seed < 20; seed += 1) {
       const state = createGame({ seed });
       const player = getPlayer(state);
-      expect(terrainAt(state.level, player.x, player.y)).toBe('floor');
+      expect(terrainAt(state.level, player.x, player.y)).toBe('stairsUp');
       expect(isVisible(state.level, player.x, player.y)).toBe(true);
+      const others = state.actors.filter((actor) => actor !== player);
+      expect(others).toHaveLength(creatureCount(1));
+      others.forEach((other) => {
+        expect(terrainAt(state.level, other.x, other.y)).toBe('floor');
+        expect(Math.max(Math.abs(other.x - player.x), Math.abs(other.y - player.y))).toBeGreaterThanOrEqual(6);
+      });
+      expect(new Set(state.actors.map((actor) => actor.id)).size).toBe(state.actors.length);
     }
   });
 });
@@ -100,55 +111,211 @@ describe('step', () => {
 describe('stairs', () => {
   it('takes no time to look for stairs that are not there', () => {
     const state = inRoom(1, 1);
-    expect(step(state, { type: 'descend' })).toEqual([{ type: 'noStairs' }]);
+    expect(step(state, { type: 'descend' })).toEqual([{ type: 'noStairs', direction: 'down' }]);
+    expect(step(state, { type: 'ascend' })).toEqual([{ type: 'noStairs', direction: 'up' }]);
     expect(state.depth).toBe(1);
     expect(state.time).toBe(0);
   });
 
+  it('will not lead out of the dungeon yet', () => {
+    const state = inRoom(2, 6);
+    expect(step(state, { type: 'ascend' })).toEqual([{ type: 'noWayOut' }]);
+    expect(state.depth).toBe(1);
+  });
+
   it('leads down to the next level, which the seed and depth alone decide', () => {
     const state = inRoom(17, 6);
-    expect(step(state, { type: 'descend' })).toEqual([{ type: 'descended', depth: 2 }]);
+    expect(step(state, { type: 'descend' })[0]).toEqual({ type: 'arrived', depth: 2, from: 'above' });
     const below = generateLevel(1, 2);
     expect(state.depth).toBe(2);
     expect(state.level.terrain).toEqual(below.level.terrain);
     expect(getPlayer(state)).toMatchObject({ x: below.startX, y: below.startY });
     expect(isVisible(state.level, below.startX, below.startY)).toBe(true);
+    expect(state.actors).toHaveLength(1 + creatureCount(2));
     expect(state.time).toBe(100);
+  });
+
+  it('keeps a level as it was left, and brings the player back to the stairs they took', () => {
+    const state = inRoom(14, 5);
+    step(state, { type: 'dig', dx: 1, dy: 0 });
+    const creature = addCreature(state, 'placeholder', 3, 3);
+    playCommands(state, [{ type: 'move', dx: 1, dy: 0 }, { type: 'move', dx: 1, dy: 0 }, { type: 'move', dx: 1, dy: 1 }]);
+    expect(getPlayer(state)).toMatchObject({ x: 17, y: 6 });
+
+    step(state, { type: 'descend' });
+    expect(state.floors[1]?.actors).toEqual([creature]);
+    expect(state.actors).not.toContain(creature);
+    playCommands(state, waits(5));
+
+    expect(step(state, { type: 'ascend' })).toEqual([{ type: 'arrived', depth: 1, from: 'below' }]);
+    expect(state.depth).toBe(1);
+    expect(getPlayer(state)).toMatchObject({ x: 17, y: 6 });
+    expect(terrainAt(state.level, 15, 5)).toBe('floor');
+    expect(state.actors).toContain(creature);
+    expect(state.floors[1]).toBeUndefined();
+    expect(state.floors[2]).toBeDefined();
+  });
+
+  it('gives no one on a level the turns that passed while the player was away', () => {
+    const state = inRoom(17, 6);
+    const creature = addCreature(state, 'orphan', 2, 2);
+    step(state, { type: 'descend' });
+    playCommands(state, waits(30));
+    const events = step(state, { type: 'ascend' });
+    expect(events.filter((event) => event.type === 'moved')).toHaveLength(0);
+    expect(creature.readyAt).toBeGreaterThanOrEqual(state.time - 200);
+  });
+
+  it('makes whoever stands on the stairs give way to the player', () => {
+    const state = inRoom(17, 6);
+    step(state, { type: 'descend' });
+    const below = getPlayer(state);
+    const stairs = { x: below.x, y: below.y };
+    step(state, { type: 'ascend' });
+    const squatter = state.floors[2]?.actors[0];
+    if (squatter == null) throw new Error('Expected a creature on level 2.');
+    Object.assign(squatter, stairs);
+    step(state, { type: 'descend' });
+    expect(getPlayer(state)).toMatchObject(stairs);
+    expect(squatter).not.toMatchObject(stairs);
+    expect(Math.max(Math.abs(squatter.x - stairs.x), Math.abs(squatter.y - stairs.y))).toBe(1);
   });
 });
 
 describe('the scheduler', () => {
+  // A placeholder keeps still, so its turns show only in the time it has used.
   const withOther = (speed: number) => {
     const state = inRoom(1, 1);
-    state.actors.push({ id: 2, glyph: 'a', x: 5, y: 8, speed, readyAt: 0 });
-    return state;
-  };
-  const turnsOf = (state: GameState, actorId: number, commands: number) => {
-    let turns = 0;
-    for (let command = 0; command < commands; command += 1) {
-      turns += step(state, { type: 'wait' }).filter((event) => event.type === 'waited' && event.actorId === actorId).length;
-    }
-    return turns;
+    const other = addCreature(state, 'placeholder', 20, 8);
+    other.speed = speed;
+    return { state, other };
   };
 
   it('gives an actor twice as fast as the player two turns to each of theirs', () => {
-    expect(turnsOf(withOther(200), 2, 10)).toBe(20);
+    const { state, other } = withOther(200);
+    playCommands(state, waits(10));
+    expect(other.readyAt / 50).toBe(20);
   });
 
   it('gives an actor half as fast one turn to every two', () => {
-    expect(turnsOf(withOther(50), 2, 10)).toBe(5);
+    const { state, other } = withOther(50);
+    playCommands(state, waits(10));
+    expect(other.readyAt / 200).toBe(5);
   });
 
   it('gives no one a turn when the player does nothing', () => {
-    const state = withOther(200);
+    const { state, other } = withOther(200);
     expect(step(state, { type: 'move', dx: -1, dy: 0 })).toEqual([{ type: 'blocked', actorId: 1, x: 0, y: 1 }]);
-    expect(state.actors[1]?.readyAt).toBe(0);
+    expect(other.readyAt).toBe(0);
   });
 
   it('lets no actor fall behind the clock', () => {
-    const state = withOther(130);
-    playCommands(state, Array.from({ length: 25 }, () => ({ type: 'wait' as const })));
+    const { state, other } = withOther(130);
+    playCommands(state, waits(25));
     expect(state.time).toBe(2500);
-    expect(state.actors[1]?.readyAt).toBeGreaterThanOrEqual(state.time);
+    expect(other.readyAt).toBeGreaterThanOrEqual(state.time);
+  });
+});
+
+describe('creatures', () => {
+  it('come for the player on sight and attack when they arrive', () => {
+    const state = inRoom(1, 1);
+    const orphan = addCreature(state, 'orphan', 6, 1);
+    const events = playCommands(state, waits(12));
+    expect(Math.max(Math.abs(orphan.x - 1), Math.abs(orphan.y - 1))).toBe(1);
+    expect(events.some((event) => event.type === 'attacked' && event.attackerId === orphan.id)).toBe(true);
+  });
+
+  it('keep still until hurt, if that is their way, and hunt from then on', () => {
+    const state = inRoom(1, 1);
+    const placeholder = addCreature(state, 'placeholder', 2, 1);
+    const quiet = playCommands(state, waits(10));
+    expect(quiet.every((event) => event.type === 'waited')).toBe(true);
+    expect(placeholder).toMatchObject({ x: 2, y: 1, provoked: false });
+
+    let events = step(state, { type: 'move', dx: 1, dy: 0 });
+    for (let blows = 0; !placeholder.provoked && blows < 40; blows += 1) events = step(state, { type: 'move', dx: 1, dy: 0 });
+    expect(placeholder.provoked).toBe(true);
+    events = [...events, ...playCommands(state, waits(4))];
+    expect(events.some((event) => event.type === 'attacked' && event.attackerId === placeholder.id)).toBe(true);
+  });
+
+  it('do not act on what they cannot see', () => {
+    const state = inRoom(1, 1);
+    // Inside the walled alcove, out of the player's sight.
+    const widow = addCreature(state, 'widow', 18, 5);
+    const events = playCommands(state, waits(20));
+    expect(events.some((event) => event.type === 'attacked')).toBe(false);
+    expect(widow.x).toBeGreaterThanOrEqual(16);
+    expect(widow.x).toBeLessThanOrEqual(18);
+  });
+
+  it('never share a tile with each other or the player', () => {
+    const state = createGame({ seed: 3 });
+    for (let turn = 0; turn < 150 && state.over == null; turn += 1) {
+      step(state, { type: 'wait' });
+      const tiles = state.actors.map((actor) => `${actor.x},${actor.y}`);
+      expect(new Set(tiles).size).toBe(tiles.length);
+      state.actors.forEach((actor) => expect(terrainAt(state.level, actor.x, actor.y)).not.toBe('wall'));
+    }
+  });
+});
+
+describe('combat', () => {
+  it('attacks by walking into a creature, and removes one that dies', () => {
+    const state = inRoom(1, 1);
+    const typo = addCreature(state, 'typo', 2, 1);
+    typo.speed = 1;
+    const first = step(state, { type: 'move', dx: 1, dy: 0 });
+    expect(first[0]).toMatchObject({ type: 'attacked', attackerId: 1, defenderId: typo.id, x: 2, y: 1 });
+    expect(getPlayer(state)).toMatchObject({ x: 1, y: 1 });
+    expect(state.time).toBe(100);
+
+    let events = first;
+    for (let blows = 0; state.actors.includes(typo) && blows < 60; blows += 1) events = step(state, { type: 'move', dx: 1, dy: 0 });
+    expect(events).toContainEqual({ type: 'died', actorId: typo.id, kind: 'typo', x: 2, y: 1 });
+    expect(state.actors).toEqual([getPlayer(state)]);
+    expect(state.kills).toBe(1);
+  });
+
+  it('hurts only on a hit, by an amount within the range of the attacker', () => {
+    const state = inRoom(1, 1);
+    const blot = addCreature(state, 'blot', 2, 1);
+    blot.hp = 1000;
+    const blows = playCommands(state, Array.from({ length: 60 }, () => ({ type: 'move' as const, dx: 1 as const, dy: 0 as const })))
+      .flatMap((event) => (event.type === 'attacked' && event.attackerId === 1 ? [event] : []));
+    expect(blows.some((blow) => blow.hit)).toBe(true);
+    expect(blows.some((blow) => !blow.hit)).toBe(true);
+    blows.forEach((blow) => {
+      if (blow.hit) {
+        expect(blow.damage).toBeGreaterThanOrEqual(2);
+        expect(blow.damage).toBeLessThanOrEqual(6);
+      } else {
+        expect(blow.damage).toBe(0);
+      }
+    });
+    expect(1000 - blot.hp).toBe(blows.reduce((sum, blow) => sum + blow.damage, 0));
+  });
+
+  it('mends the player a point of health for every thousand of time', () => {
+    const state = inRoom(1, 1);
+    getPlayer(state).hp = 10;
+    playCommands(state, waits(30));
+    expect(getPlayer(state).hp).toBe(13);
+    playCommands(state, waits(300));
+    expect(getPlayer(state).hp).toBe(24);
+  });
+
+  it('ends the run when the player dies, after which nothing happens', () => {
+    const state = inRoom(1, 1);
+    getPlayer(state).hp = 1;
+    addCreature(state, 'erasure', 2, 1);
+    const events = playCommands(state, waits(40));
+    expect(events).toContainEqual({ type: 'died', actorId: 1, kind: 'player', x: 1, y: 1 });
+    expect(events[events.length - 1]).toMatchObject({ type: 'died', actorId: 1 });
+    expect(state.over).toEqual({ killedBy: 'erasure' });
+    const frozen = JSON.stringify(state);
+    expect(step(state, { type: 'wait' })).toEqual([]);
+    expect(JSON.stringify(state)).toBe(frozen);
   });
 });

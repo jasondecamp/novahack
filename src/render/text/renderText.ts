@@ -1,7 +1,7 @@
 import { isSeen, isVisible, terrainAt } from '../../engine';
 import type { GameState, Terrain } from '../../engine';
 
-const terrainGlyph: Record<Terrain, string> = { wall: '#', floor: '.', stairsDown: '>' };
+const terrainGlyph: Record<Terrain, string> = { wall: '#', floor: '.', stairsDown: '>', stairsUp: '<' };
 
 /** A stretch of a row that is all in sight, or all remembered. */
 export type Run = { text: string; lit: boolean };

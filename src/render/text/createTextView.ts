@@ -45,7 +45,7 @@ export const createTextView = (container: HTMLElement, { rememberedClass }: Text
   };
 
   const apply = (state: GameState, events: readonly GameEvent[]) => {
-    if (events.some((event) => event.type === 'descended')) {
+    if (events.some((event) => event.type === 'arrived')) {
       draw(state);
       return;
     }
@@ -55,11 +55,12 @@ export const createTextView = (container: HTMLElement, { rememberedClass }: Text
       rows.forEach((_, y) => write(state, y));
       return;
     }
+    // Others move and die without the player's sight changing.
     events.forEach((event) => {
       if (event.type === 'moved') {
         write(state, event.fromY);
         write(state, event.toY);
-      } else if (event.type === 'terrainChanged') {
+      } else if (event.type === 'terrainChanged' || event.type === 'died') {
         write(state, event.y);
       }
     });

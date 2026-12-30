@@ -1,7 +1,9 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { StrictMode } from 'react';
-import { createGame, getPlayer } from '../../../engine';
+import { createGame, getPlayer, loadGame, saveGame } from '../../../engine';
+import type { GameState } from '../../../engine';
+import { addCreature, testRoom, withLevel } from '../../../test/withLevel';
 import { App } from './App';
 
 const map = () => screen.getByRole('application', { name: 'Dungeon map' });
@@ -14,16 +16,28 @@ const playerPosition = () => {
 };
 
 const statusValue = (label: string) => screen.getByText(label).nextSibling?.textContent;
+const newSeed = () => 99;
+
+// A game with nobody else in it, so nothing happens that a test didn't ask for.
+const quietGame = (seed = 5): GameState => {
+  const state = createGame({ seed });
+  state.actors = [getPlayer(state)];
+  return state;
+};
 
 // The starting room is at least four tiles wide and three tall, so from its
-// centre one of these always has room.
+// stairs one of these always has room.
 const moves = ['{ArrowRight}', '{ArrowLeft}', '{ArrowDown}', '{ArrowUp}'];
+
+const putPageAway = () => act(() => {
+  window.dispatchEvent(new Event('pagehide'));
+});
 
 describe('App', () => {
   beforeEach(() => window.localStorage.clear());
 
   it('opens in the 3D view, with one player standing in the world', () => {
-    render(<StrictMode><App seed={5} /></StrictMode>);
+    render(<StrictMode><App game={quietGame()} newSeed={newSeed} /></StrictMode>);
     expect(map().querySelectorAll('.nh-stage')).toHaveLength(1);
     expect(map().querySelectorAll('.nh-player')).toHaveLength(1);
     expect(map().querySelector('.nh-player')).toHaveTextContent('@');
@@ -31,7 +45,7 @@ describe('App', () => {
 
   it('draws the level once as plain text, under StrictMode, with the player where the engine put them', async () => {
     const user = userEvent.setup();
-    render(<StrictMode><App seed={5} /></StrictMode>);
+    render(<StrictMode><App game={quietGame()} newSeed={newSeed} /></StrictMode>);
     await user.selectOptions(screen.getByLabelText('View'), 'Plain text');
     expect(map().querySelector('.nh-stage')).toBeNull();
     const player = getPlayer(createGame({ seed: 5 }));
@@ -40,11 +54,12 @@ describe('App', () => {
     expect(playerPosition()).toEqual({ x: player.x, y: player.y });
     expect(statusValue('Seed')).toBe('5');
     expect(statusValue('Level')).toBe('1');
+    expect(statusValue('Health')).toBe('24 of 24');
   });
 
   it('hears keys only while the map has focus', async () => {
     const user = userEvent.setup();
-    render(<App seed={5} />);
+    render(<App game={quietGame()} newSeed={newSeed} />);
 
     await user.keyboard(moves.join(''));
     expect(statusValue('Time')).toBe('0');
@@ -56,7 +71,7 @@ describe('App', () => {
 
   it('follows a rebinding at once, and remembers it', async () => {
     const user = userEvent.setup();
-    const { unmount } = render(<App seed={5} />);
+    const { unmount } = render(<App game={quietGame()} newSeed={newSeed} />);
     await user.click(screen.getByRole('button', { name: 'Key bindings' }));
     await user.click(screen.getByRole('button', { name: 'Use vi keys' }));
 
@@ -67,17 +82,72 @@ describe('App', () => {
     expect(statusValue('Time')).not.toBe('0');
 
     unmount();
-    render(<App seed={5} />);
+    render(<App game={quietGame()} newSeed={newSeed} />);
     await user.click(map());
     await user.keyboard('lhjk');
     expect(statusValue('Time')).not.toBe('0');
   });
 
-  it('says so when there are no stairs underfoot', async () => {
+  it('says so when there are no stairs underfoot, or no way out', async () => {
     const user = userEvent.setup();
-    render(<App seed={5} />);
+    render(<App game={quietGame()} newSeed={newSeed} />);
     await user.click(map());
     await user.keyboard('{Shift>}[Period]{/Shift}');
-    expect(screen.getByText('There are no stairs here.')).toBeInTheDocument();
+    expect(screen.getByText('There are no stairs down here.')).toBeInTheDocument();
+    await user.keyboard('{Shift>}[Comma]{/Shift}');
+    expect(screen.getByText('The way out is not for you yet.')).toBeInTheDocument();
+  });
+
+  it('tells of a fight, and of the death that ends it, and starts another run', async () => {
+    const user = userEvent.setup();
+    const state = withLevel(createGame({ seed: 5 }), testRoom, 1, 1);
+    getPlayer(state).hp = 1;
+    addCreature(state, 'erasure', 2, 1);
+    render(<App game={state} newSeed={newSeed} />);
+    expect(screen.queryByRole('button', { name: 'New run' })).not.toBeInTheDocument();
+
+    await user.click(map());
+    for (let turn = 0; turn < 40 && screen.queryByText('You die.') == null; turn += 1) await user.keyboard('[Period]');
+    expect(screen.getByText('You die.')).toBeInTheDocument();
+    expect(screen.getByText(/Killed by an erasure on level 1/)).toBeInTheDocument();
+    expect(statusValue('Health')).toBe('0 of 24');
+
+    const time = statusValue('Time');
+    await user.click(map());
+    await user.keyboard('[Period]');
+    expect(statusValue('Time')).toBe(time);
+
+    await user.click(screen.getByRole('button', { name: 'New run' }));
+    expect(statusValue('Seed')).toBe('99');
+    expect(statusValue('Health')).toBe('24 of 24');
+    expect(screen.queryByText('You die.')).not.toBeInTheDocument();
+    expect(map().querySelectorAll('.nh-player')).toHaveLength(1);
+  });
+
+  it('keeps the run when the page is put away, so it can be carried on', async () => {
+    const user = userEvent.setup();
+    render(<App game={quietGame()} newSeed={newSeed} />);
+    await user.click(map());
+    await user.keyboard(moves.join(''));
+    expect(window.localStorage.getItem('novahack.save')).toBeNull();
+
+    putPageAway();
+    const kept = loadGame(window.localStorage.getItem('novahack.save') ?? '');
+    expect(kept?.seed).toBe(5);
+    expect(String(kept?.time)).toBe(statusValue('Time'));
+  });
+
+  it('keeps nothing of a run that has ended', async () => {
+    const user = userEvent.setup();
+    const state = withLevel(createGame({ seed: 5 }), testRoom, 1, 1);
+    getPlayer(state).hp = 1;
+    addCreature(state, 'erasure', 2, 1);
+    window.localStorage.setItem('novahack.save', saveGame(state));
+    render(<App game={state} newSeed={newSeed} />);
+    await user.click(map());
+    for (let turn = 0; turn < 40 && screen.queryByText('You die.') == null; turn += 1) await user.keyboard('[Period]');
+    expect(window.localStorage.getItem('novahack.save')).toBeNull();
+    putPageAway();
+    expect(window.localStorage.getItem('novahack.save')).toBeNull();
   });
 });

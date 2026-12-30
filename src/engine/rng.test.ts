@@ -11,7 +11,7 @@ describe('rng', () => {
 
   it('gives each stream and each seed its own sequence', () => {
     expect(nextRandom(createStream(42, 'layout:1'))).not.toBe(nextRandom(createStream(42, 'layout:2')));
-    expect(nextRandom(createStream(42, 'layout:1'))).not.toBe(nextRandom(createStream(42, 'content')));
+    expect(nextRandom(createStream(42, 'layout:1'))).not.toBe(nextRandom(createStream(42, 'content:1')));
     expect(nextRandom(createStream(42, 'layout:1'))).not.toBe(nextRandom(createStream(43, 'layout:1')));
   });
 
@@ -32,7 +32,7 @@ describe('rng', () => {
   });
 
   it('resumes from a saved state', () => {
-    const rng = createStream(99, 'content');
+    const rng = createStream(99, 'content:1');
     nextRandom(rng);
     const saved = JSON.parse(JSON.stringify(rng)) as typeof rng;
     expect(nextRandom(saved)).toBe(nextRandom(rng));
