@@ -6,7 +6,7 @@
 
 An original roguelike that runs in a browser tab. It is heavily inspired by the classic terminal roguelikes and keeps what makes them last: a new dungeon on every run, turn-based play from the keyboard, permadeath, items you have to identify by using them, and simple systems that combine into surprises.
 
-It is not a port or a recreation of any existing game. The name, bestiary, items, dungeon structure, text, and lore are original. What it shares with its ancestors is the genre: the mechanics above and the display conventions any roguelike player already reads (`@` is you, `#` is a wall, `.` is floor, `>` is the way down, a letter is a creature).
+It is not a port or a recreation of any existing game. The name, bestiary, items, dungeon structure, text, and lore are original. What it shares with its ancestors is the genre: the mechanics above and the display conventions any roguelike player already reads (`@` is a human, `#` is a wall, `.` is floor, `>` is the way down, a letter is a creature).
 
 The project has two purposes, and both count: it is a game worth building for its own sake, and it is a stepping stone toward more ambitious games that need 3D, lighting, and animation.
 
@@ -17,6 +17,80 @@ The project has two purposes, and both count: it is a game worth building for it
 - **Headless engine.** The game is a module with no rendering, DOM, or timers in it. Commands go in; state and events come out.
 - **Seeded determinism.** One seeded random source, passed in. The same seed and the same commands always produce the same game. Tests, replays, spectating, shared seeds, and multiplayer all rely on this.
 - **Renderer as a view.** A renderer reads engine state and events and nothing else. More than one can exist: a plain 2D text view (for tests and accessibility) alongside the 3D one.
+- **Actions cost time.** Every action has a time cost and every actor a speed; the engine's scheduler decides who acts next. Plain turn-based play is the case where the world waits for the player, so a ticking world or simultaneous turns can be added later without changing the engine.
+- **State is plain data.** Engine state is serialisable and holds the random source's state, so saving, replaying, restarting a level, and syncing are one mechanism.
+- **Content is data.** Creatures, items, roles, and set-piece levels are tables the engine reads, not code paths. Breadth is added by adding rows.
+- **React for the shell, not the map.** The shell (messages, inventory, status, menus) is React. The map is drawn by a framework-free renderer that patches the DOM from the engine's events; React subscribes only to coarse state, as in react-pong.
+- **Commands, not keys.** The engine takes commands. Key bindings live in the shell: the default mapping is the arrow keys and number pad, vi keys are a preset, and the player can rebind every command.
+
+### Theme
+
+- **A written world.** The dungeon is made of text and the fiction knows it: creatures are letters because something wrote them. The overlap between the story and the way the game is drawn is the point.
+- **The gods are authors, and hacks.** They are prolific, vain, and careless, which is why the world is full of clichés and loose ends. The artifact is a long-lost glyph of great power that all of them covet.
+- **The glyph is the asterisk.** `*` is the remnant of a star that collapsed and went supernova, and "nova" also means a new star: a new author appearing among the old. It is the wildcard, the character that stands for anything, and what it confers isn't clear until the player unearths it. The game never prints `*` on a level until the player holds the real one; the logo's animated asterisk is the one place it shows.
+- **The first author.** The star that collapsed was the original writer of the world, who burned out. They have no name: their work is credited only with `*`, and nobody remembers there was one. The asterisk is what is left of them, and the five hacks are squatters in the margins of a better writer's book. The final branch is where the star fell.
+- **The void.** The trunk of the dungeon belongs to none of the five. It is the first author's work, fading: unfinished pages, erased passages, and blank space. Its creatures come from the page itself, tied to none of the genres, so no author is favoured. Its levels are visibly unfinished: a room missing a wall, a corridor that stops, placeholder text where a room should be. It is drawn in the plain monospace face the genre is known for, in paper and ink (off-white, greys, and black) with no colour of its own, and it blurs and fades toward its edges. Colour arrives only inside an author's branch, and the asterisk is the one thing of the void's that glows.
+- **Each author writes in a genre.** The five are fantasy, science fiction, horror, noir, and steampunk. Each branch off the void belongs to one author and one genre, and each author has a typeface, so the letters show whose territory this is. A worshipper is written in their god's style: the powers a god confers are the conventions of its genre.
+- **The characters don't know.** The player sees letters from the first turn; the characters see a world, and the portraits are what they see. The truth surfaces through play as the dungeon deepens, not through exposition.
+- **The climb is a betrayal.** On grasping what the glyph is, the player's character sees that escaping the dungeon with it would make them an author instead of a character in someone else's fiction. Their own god is betrayed and turns on them, and that conflict is the ascent. A player with no god is opposed by all of them, which is the challenge mode.
+- **Endings.** The player chooses. Keeping the glyph and escaping is one ending; handing it to their god is another, the obedient one.
+- **Tone.** Irreverent and funny, with as many easter eggs as it will hold.
+- **Score and achievements** exist, but as plain game features. The world doesn't know it is being scored or watched.
+
+#### The five authors
+
+A working draft. Each author has two names, both made up for this world and not taken from any mythology. The god name is how the characters know them, and is what altars and prayers use early on. The pen name leaks in as the truth surfaces, and by the climb the betrayed god is addressed by it. The god name is the pen name misread: characters have been running a byline together for generations, so the player can work the truth out from a title page. Only fantasy's stacks its initials, as a joke on fantasy authors. The gifts and prices are still a draft.
+
+| Genre | God name | Pen name |
+|---|---|---|
+| Fantasy | Aelthara | A. E. L. Thara |
+| Science fiction | Zenaris | Zena Rhys |
+| Horror | Morrowgast | M. Orrow Gast |
+| Noir | Corvane | Cory Vane |
+| Steampunk | Harkwright | H. Arkwright |
+
+| Genre | Typeface | Palette | Gift | Price |
+|---|---|---|---|---|
+| Fantasy | Blackletter | Forest green and gold | Enchanting and spellcasting | Technology-based gear |
+| Science fiction | A machine-readable face | Cyan and orange | Technology-based gear and ranged weapons | Melee weapons |
+| Horror | A worn, uneven serif | Shades of red, with black backdrops and accents | Drop rates and quality; a permanent aura of fear | Healing items and healing magic |
+| Noir | Typewriter | Black and white with one amber accent | Stealth and searching | Spellcasting |
+| Steampunk | Engraved Victorian display | Brass and teal | Explosives and armour | Stealth and dexterity |
+
+- **Technology** means science fiction's items only. Every item is tagged with the author who wrote it, and steampunk machinery doesn't count.
+- **Fear** reaches only creatures weaker than the worshipper and grows with favour. It spares nobody, so shopkeepers and pets are uneasy too.
+- **An angry god** draws on a pool of punishments taken from its habits as a writer: for horror, something that follows you; for science fiction, gear that fails; for noir, allies who turn.
+
+### Game
+
+- **Attributes.** Characters have attribute scores, as NetHack has its six (strength, dexterity, constitution, intelligence, wisdom, charisma).
+- **Scope matches the genre's biggest.** The finished game is as deep and as varied as NetHack, with original content throughout. It is reached in two milestones: a first playable that can be won, then 1.0 at full breadth.
+- **Dungeon shape.** About 50 levels: 8 in the void, 7 in each of the five branches, and 5 in the final branch. The first two levels are simple and linear, an introduction with no branch, and the fantasy branch opens on level 3 or 4. The player starts in the void, a trunk that is shallow next to its branches, and most of the depth is in the branches, which have to be entered early and often. The branches leave the void at depths staggered at random by the seed, so their entrances aren't found in the same order every run. The one fixed point is that fantasy is always the first, because it is the familiar one. A branch is not meant to be finished in one visit: the player dips in, retreats when it outgrows them, and returns. Each of the five branches holds a required item, so every author carries equal weight in the journey, and the five together unlock the entrance to the final branch, which holds the glyph.
+- **Difficulty.** Three things set it. Distance from the entrance: each branch gets harder the further in it goes, and one that leaves the void deeper starts a little harder. The number of the five items the player holds: each one taken makes what remains harder. And, least of the three, the player's level, so that growing stronger still feels like growing stronger.
+- **Balance.** Difficulty may vary between combinations of race, role, and god, but none may be overpowered and none impossible: there should be many ways to play that all feel fun and workable. This is checked, not assumed, by playtesting and by simulation. Because the engine is headless and seeded, scripted players can run thousands of games across every combination and report how far each gets and what kills it.
+- **A god's home ground.** A worshipper finds their god's branch easier and the rivals' harder, but nothing is coded to make it so. It follows from the content: the strengths a god confers happen to exploit the weaknesses of the creatures there. Hand-designed set-piece levels sit at fixed points among the generated ones.
+- **Levels grow with distance from the entrance.** The first level is 80 by 20 and levels widen the further in they are, so each branch starts small. This is a working choice, open to change. The largest is the biggest that shows whole on common desktop screens, provisionally 160 by 40 until the phase 1 spike confirms it. On a smaller screen the map runs off the edge and the view follows the player.
+- **Winning.** Take the glyph from the boss at the bottom of the final branch, then survive the climb back to the dungeon entrance.
+- **Character creation.** Before a run the player picks a race, a role, and a portrait. Every race can take every role.
+- **Roles.** There are 7 to begin with and more can follow. Each name is one plain word that works in any genre.
+  - **Vanguard:** a front-line fighter, good with weapons and armour.
+  - **Marksman:** fights at range, reads trails, and is hard to surprise.
+  - **Sage:** a spellcaster whose spellbooks are ancient tomes; fragile, and strongest late.
+  - **Cleric:** heals, cures, and understands afflictions; weak in a straight fight. Devout by nature: starts with no god like everyone else, but gains favour faster with whichever they choose, so both the gift and the price grow quicker.
+  - **Sneak:** steals, picks locks, goes unseen, and talks prices down.
+  - **Breacher:** gets through whatever is in the way, by hand or by blast. Fights barehanded, improving with experience, and excels with explosives; the hands stay free to carry and set charges, and the fighting is up close because that is where the charges go.
+  - **Wrangler:** their companions do the fighting, animal or machine, and they command more than one.
+- **Role colours.** Provisional, to be tested on the void's paper and the darker branches: Vanguard steel blue, Marksman moss green, Sage violet, Cleric white, Sneak slate grey, Breacher signal red, Wrangler russet. Some overlap with the authors' palettes is fine.
+- **The player's marker, to be tried.** The player's letter is filled with their role's colour and outlined with their god's: plain ink until they pledge, then that author's accent. Only players are outlined, which tells them apart from creatures wearing the same letter, and an invisible player is hollow: the fill goes and the outline stays. The pulsing ring of light is kept as the fallback until the two have been compared in phase 3. An alternative for the outline is a second colour belonging to the role instead of the god, so each role is a pair of colours: a player starts with no god and might finish a run without one, and would otherwise show only plain ink throughout.
+- **A role shapes the dungeon.** The seed alone fixes the layout of every level. The role weights what fills it: creatures, items, and which set pieces appear. Two players on one seed with different roles walk the same halls and meet different things.
+- **Races.** Five, one from each genre: the Draconian from fantasy (`D`, dragon-blooded and scaled), the Xeno from science fiction (`X`, a stranger and a guest from somewhere else), the Revenant from horror (`R`, someone who died and came back), the Human from noir (`@`), and the Automaton from steampunk (`A`, a clockwork person). Each race has a simple, iconic name and a short description. A race suggests its genre's god to worship but doesn't bind the player to it.
+- **Race and role on the map.** The player wears their race's letter, the same one creatures of that race use, in a colour set by their role. Something marks the player out from those creatures, and it stays when the player is invisible so they can still find themselves.
+- **Portraits.** The player's portrait is made inside the game and shown with their description on the details screen, the inventory, and other menus. Every creature has a picture too, shown when it is inspected, and later every item. All of it is modern artwork in one consistent style: inked like a graphic novel, strong black line with flat colour, and a limited palette for each author, so the colours show whose creature this is the way the typeface does on the map. The player chooses from a prepared set: six portraits for each race and role, three female and three male. The map itself stays ASCII.
+- **Deities.** There are 5 to begin with, and nobody starts with one: the player aligns with a deity during the run. Each deity specialises in the strengths and weaknesses it gives its worshippers, and both grow with the player's favour. Changing deity is highly dangerous: the one being left inflicts an effect drawn at random from its pool of powers. The new one confers effects of its own and may or may not soften what the old one did.
+- **Everything can be destroyed.** This holds everywhere in the dungeon, the void and every branch alike, except for what a rule designates indestructible. Floors, walls, and objects can all be broken, so a generated layout is where a level starts, not what it stays. A destroyed floor is a hole: whatever stood on it falls to the level below, and creatures can follow. A designated few things can't be destroyed: the outer boundary of every level, the stairs, and the walls of set-piece levels that mark them so.
+- **Systems.** Hunger, religion, pets, shops, blessed and cursed items, polymorph, and wishes all have an equivalent.
+- **Death.** Permadeath: one save per character, deleted when it is loaded. A dead character's level can turn up in a later run with their remains.
+- **Cheat mode.** An option to restart the level, offered only at the moment of death. The level returns to how it was when the player arrived. The player is warned first: a save that has used it is permanently marked as a cheat and can't earn certain achievements.
 
 ### Display
 
@@ -27,27 +101,43 @@ The project has two purposes, and both count: it is a game worth building for it
 
 ### Project
 
-- Public repository, working title NovaHack.
+- Public repository, working title NovaHack. MIT licence.
 - Conventions follow react-pong and react-snow (TypeScript strict, pnpm, ESLint flat config, Vitest) unless a decision here says otherwise.
+- NovaHack is an app, not a package: Vite builds it and there is no published `dist/`.
 
 ## Open questions
 
-- **Name.** Directions considered: "descent", "the crawl", and names that echo the "-hack" lineage. Candidates so far include Crawlspace, Nethercrawl, Below the Baseline, Glyph Descent, and Greater Than.
+- **Name.** The front-runner is Nova*Hack, with an animated asterisk in the logo. Other directions considered: "descent", "the crawl", and names that echo the "-hack" lineage. Candidates so far include Crawlspace, Nethercrawl, Below the Baseline, Glyph Descent, and Greater Than.
 - **Multiplayer model.** The goal is live co-op in one dungeon. A ticking world (the dungeon advances on a clock and each action has a cooldown) is the closest fit so far but doesn't feel right yet. Alternatives on the table: simultaneous turns with a timer, and local sync (players act freely while apart and share turns only when on the same level). Asynchronous play (finding the remains of other players' runs, shared daily seeds) is cheaper and could come first. react-pong's two-player server (Cloudflare Workers and Durable Objects, with the room logic in plain TypeScript) is the reference for hosting.
 - **Camera.** Tilted top-down keeps the level readable and the controls unchanged. A "look" mode that drops to eye level is a possible addition.
-- **CSS 3D limits.** DOM text in 3D will strain at some glyph count. Measure early with a full-size level before building on it.
-- **UI framework.** Whether the shell around the map (messages, inventory, status) is React, and how per-turn updates reach the DOM without going through React state.
-- **Licence.**
+- **CSS 3D limits.** DOM text in 3D will strain at some glyph count. A throwaway spike in phase 1 measures frame time and glyph legibility at the largest level size, on 1920 by 1080 and 1440 by 900, before anything is built on it.
+- **Races.** What each one changes in play.
+- **The player's marker.** Outline, ring, or both, and whether the outline's colour comes from the god or is a second colour of the role. Phase 3 puts them side by side and compares them on five things: whether the letter's shape survives at the smallest glyph size of the largest level; whether an outline is mistaken for a heavier weight, since weight carries state; whether the player can be found at a glance among creatures wearing the same letter; whether a hollow or ringed invisible player can still be found; and whether each holds up on the void's paper, on the darker branches, and under colour-blindness simulation.
+- **The authors.** The gifts and prices in the draft table, which are not final.- **Hosting.** Where the game is deployed.
 - **Generative content.** Where AI-generated content enters (see [IDEAS.md](IDEAS.md)) and how it stays compatible with seeded determinism.
 
 ## Phases
 
-Nothing has started. This is a first cut, to be refined before phase 1 begins.
+Nothing has started.
 
-1. **Scaffold.** Tooling, CI, an empty engine with a seeded random source, and a 2D text view that draws a hard-coded room.
-2. **Walking.** One generated level, the player, movement, walls, field of view, stairs.
-3. **3D view.** The CSS glyphs-in-the-world renderer on the same engine state, with the CSS 3D limits measured.
-4. **A dungeon.** Multiple levels, creatures with simple behaviour, combat, death, and a new run.
-5. **Things.** Items, inventory, identification, and the first interactions between systems.
-6. **Living typography.** State expressed through type, across creatures, items, and terrain.
-7. **Beyond the MVP.** Multiplayer, generative content, and the shader renderer, in an order to be decided.
+### To the first playable
+
+A short dungeon that can be won, with every core system present in thin form.
+
+1. **Scaffold and spike.** Tooling, CI, and the engine's skeleton: seeded random source, serialisable state, terrain that can change, commands in, events out. A 2D text view draws a hard-coded room inside an empty React shell. Alongside it, a throwaway spike measures CSS 3D at the largest level size and settles that size.
+2. **Walking.** One generated level, the player, movement, walls, field of view, stairs. The scheduler with time costs. The default key map and rebinding.
+3. **3D view.** The CSS glyphs-in-the-world renderer on the same engine state, including the view that follows the player when the map is larger than the screen. The outline and the ring are compared as the player's marker, and the role colours are tested.
+4. **A dungeon.** Several levels that grow with depth and stay as they were left. Creatures from a data table with simple behaviour, combat, death, a new run, and the one-save rule. The first scripted player, and a harness that runs it over many seeds and reports the results; every later phase that adds a race, role, god, or system runs its combinations through it.
+5. **Things.** Items from a data table, inventory, identification, blessed and cursed, and the first interactions between systems.
+6. **Winnable.** Character creation (race, role, and portrait), the first two or three roles, the boss, the artifact, and the climb out. Cheat mode and the mark it leaves.
+7. **Living typography.** State expressed through type, across creatures, items, and terrain.
+
+### To 1.0
+
+8. **Systems.** Hunger, religion, pets, shops, polymorph, and wishes, one at a time.
+9. **The whole dungeon.** All 50 or so levels: the branches, the set-piece levels, and remains left by earlier runs.
+10. **Breadth.** All 7 roles, every race, and creatures and items at NetHack's scale, each creature with its picture.
+
+### Beyond
+
+11. Multiplayer, generative content, and the shader renderer, in an order to be decided.
