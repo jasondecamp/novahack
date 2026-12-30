@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { createGame } from '../../engine';
-import { testRoom, withLevel } from '../../test/withLevel';
+import { addCreature, placeItem, testRoom, withLevel } from '../../test/withLevel';
 import { renderRuns, renderText } from './renderText';
 
 describe('renderText', () => {
@@ -24,6 +24,21 @@ describe('renderText', () => {
     const runs = renderRuns(state, 1);
     expect(runs.some((run) => !run.lit && run.text.includes('.'))).toBe(true);
     expect(runs.some((run) => run.lit)).toBe(true);
+  });
+
+  it('lays the whole level bare once the run is over, all of it faint but where the player fell', () => {
+    const state = withLevel(createGame({ seed: 1 }), testRoom, 2, 1);
+    addCreature(state, 'widow', 17, 5);
+    placeItem(state, 'ruler', 21, 8);
+    expect(renderText(state)[5]?.charAt(17)).toBe(' ');
+
+    state.over = { killedBy: 'widow' };
+    const rows = renderText(state);
+    expect(rows[5]?.charAt(17)).toBe('w');
+    expect(rows[8]?.charAt(21)).toBe(')');
+    expect(rows.join('')).not.toContain(' ');
+    const lit = rows.flatMap((_, y) => renderRuns(state, y).filter((run) => run.lit));
+    expect(lit).toEqual([{ text: '@', lit: true }]);
   });
 
   it('leaves the state as it found it', () => {

@@ -1,5 +1,5 @@
-import { isSeen, isVisible, terrainAt } from '../../engine';
-import { itemGlyphAt } from '../text/renderText';
+import { terrainAt } from '../../engine';
+import { itemGlyphAt, knowledgeOf } from '../text/renderText';
 import type { GameState } from '../../engine';
 
 /**
@@ -11,8 +11,10 @@ export type Layer = 'floor' | 'top' | 'face';
 /** A stretch of a row that is all blank, all in sight, or all remembered. */
 export type LayerRun = { text: string; kind: 'blank' | 'lit' | 'remembered' };
 
-const known = (state: GameState, x: number, y: number) =>
-  isVisible(state.level, x, y) || isSeen(state.level, x, y);
+const known = (state: GameState, x: number, y: number) => knowledgeOf(state, x, y).known;
+
+const kindOf = (state: GameState, x: number, y: number): LayerRun['kind'] =>
+  (knowledgeOf(state, x, y).lit ? 'lit' : 'remembered');
 
 // What one tile shows on one surface, or a space if it shows nothing there.
 const glyphAt = (state: GameState, layer: Layer, x: number, y: number) => {
@@ -38,7 +40,7 @@ export const layerRuns = (state: GameState, layer: Layer, y: number): LayerRun[]
   for (let x = 0; x < state.level.width; x += 1) {
     const text = glyphAt(state, layer, x, y);
     let kind: LayerRun['kind'] = 'blank';
-    if (text !== ' ') kind = isVisible(state.level, x, y) ? 'lit' : 'remembered';
+    if (text !== ' ') kind = kindOf(state, x, y);
     const last = runs[runs.length - 1];
     if (last != null && last.kind === kind) last.text += text;
     else runs.push({ text, kind });
@@ -65,7 +67,7 @@ export const sideRuns = (state: GameState, boundary: number): LayerRun[] => {
         known(state, wallX, y) && terrainAt(state.level, wallX, y) === 'wall' &&
         known(state, openX, y) && terrainAt(state.level, openX, y) !== 'wall'
       ) {
-        kind = isVisible(state.level, wallX, y) ? 'lit' : 'remembered';
+        kind = kindOf(state, wallX, y);
       }
     }
     const text = kind === 'blank' ? ' ' : '#';

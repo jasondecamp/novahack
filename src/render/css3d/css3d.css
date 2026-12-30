@@ -144,6 +144,21 @@
   paint-order: stroke fill;
 }
 
+/* The dead. The player's letter no longer stands: it lies on its tile, struck
+   through as a deleted word is. Everyone else is as faint as a memory. */
+.nh-fallen {
+  text-decoration-line: line-through;
+  text-decoration-thickness: 0.12em;
+}
+
+.nh-faint {
+  color: var(--nh-ink-faint);
+}
+
+.nh-ring[hidden] {
+  display: none;
+}
+
 /* An invisible player is hidden entirely; the ring is all that shows. */
 .nh-player[hidden] {
   display: none;

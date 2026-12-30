@@ -1,4 +1,4 @@
-import { isSeen, isVisible, itemGlyphs, itemKinds, terrainAt } from '../../engine';
+import { getPlayer, isSeen, isVisible, itemGlyphs, itemKinds, terrainAt } from '../../engine';
 import type { GameState, Terrain } from '../../engine';
 
 const terrainGlyph: Record<Terrain, string> = { wall: '#', floor: '.', stairsDown: '>', stairsUp: '<' };
@@ -12,21 +12,35 @@ export const itemGlyphAt = (state: GameState, x: number, y: number) => {
   return glyph;
 };
 
+/**
+ * What the player knows of a tile. When the run is over the whole level is
+ * laid bare, and all of it but the tile the player died on is as faint as a
+ * memory: `known` everywhere, `lit` only there.
+ */
+export const knowledgeOf = (state: GameState, x: number, y: number) => {
+  if (state.over != null) {
+    const player = getPlayer(state);
+    return { known: true, lit: player.x === x && player.y === y, over: true };
+  }
+  const lit = isVisible(state.level, x, y);
+  return { known: lit || isSeen(state.level, x, y), lit, over: false };
+};
+
 /** A stretch of a row that is all in sight, or all remembered. */
 export type Run = { text: string; lit: boolean };
 
 /**
  * One row of the level, as the player knows it. What they have never seen is
  * blank; what they remember shows its terrain and what lay on it; actors
- * show only in sight.
+ * show only in sight. Once the run is over, everything shows.
  */
 export const renderRuns = (state: GameState, y: number): Run[] => {
   const runs: Run[] = [];
   for (let x = 0; x < state.level.width; x += 1) {
-    const lit = isVisible(state.level, x, y);
+    const { known, lit, over } = knowledgeOf(state, x, y);
     let glyph = ' ';
-    if (lit || isSeen(state.level, x, y)) {
-      const actor = lit ? state.actors.find((candidate) => candidate.x === x && candidate.y === y) : undefined;
+    if (known) {
+      const actor = lit || over ? state.actors.find((candidate) => candidate.x === x && candidate.y === y) : undefined;
       glyph = actor?.glyph ?? itemGlyphAt(state, x, y) ?? terrainGlyph[terrainAt(state.level, x, y)];
     }
     const last = runs[runs.length - 1];

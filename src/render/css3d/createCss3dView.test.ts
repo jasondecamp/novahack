@@ -1,4 +1,4 @@
-import { createGame, step } from '../../engine';
+import { createGame, getPlayer, step } from '../../engine';
 import type { GameState } from '../../engine';
 import { addCreature, giveItem, placeItem, testRoom, withLevel } from '../../test/withLevel';
 import { createCss3dView } from './createCss3dView';
@@ -249,6 +249,48 @@ describe('createCss3dView', () => {
     view.zoomBy(-2);
     view.apply(state, step(state, { type: 'descend' }));
     expect(zoomOf(container)).toBeCloseTo(1.2);
+  });
+
+  it('shows death: the player struck through and fallen, the ring out, and the level laid bare and faint', () => {
+    const { state, container, view } = start(1, 1);
+    // A creature the player never saw, walled in, and the one that does the killing.
+    addCreature(state, 'widow', 17, 5);
+    addCreature(state, 'erasure', 2, 1);
+    getPlayer(state).hp = 1;
+    view.draw(state);
+    const standing = container.querySelector<HTMLElement>('.nh-player')?.style.transform;
+    expect(standing).toContain('rotateX');
+    expect(layerText(state, 'floor', 5).charAt(17)).toBe(' ');
+
+    let events = step(state, { type: 'wait' });
+    for (let turn = 0; turn < 40 && state.over == null; turn += 1) {
+      view.apply(state, events);
+      events = step(state, { type: 'wait' });
+    }
+    view.apply(state, events);
+    expect(state.over).toBeDefined();
+
+    const player = container.querySelector<HTMLElement>('.nh-player');
+    expect(player).toHaveClass('nh-fallen');
+    expect(player?.style.transform).not.toContain('rotateX');
+    expect(container.querySelector<HTMLElement>('.nh-ring')?.hidden).toBe(true);
+
+    expectInStep(container, state);
+    expect(layerText(state, 'floor', 5).charAt(17)).toBe('.');
+    expect(container.querySelectorAll('.nh-floor .nh-lit')).toHaveLength(1);
+    expect(container.querySelectorAll('.nh-top .nh-lit')).toHaveLength(0);
+    const others = [...container.querySelectorAll('.nh-actor:not(.nh-player)')];
+    expect(others.map((other) => other.textContent).sort()).toEqual(['e', 'w']);
+    others.forEach((other) => expect(other).toHaveClass('nh-faint'));
+  });
+
+  it('shows a player who died invisible', () => {
+    const { state, container, view } = start(1, 1);
+    view.setOptions({ invisible: true });
+    expect(container.querySelector<HTMLElement>('.nh-player')?.hidden).toBe(true);
+    state.over = { killedBy: 'typo' };
+    view.draw(state);
+    expect(container.querySelector<HTMLElement>('.nh-player')?.hidden).toBe(false);
   });
 
   it('removes everything on destroy', () => {

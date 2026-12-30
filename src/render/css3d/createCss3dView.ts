@@ -163,9 +163,11 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
     return element;
   };
 
-  const stylePlayer = (element: HTMLElement) => {
+  const stylePlayer = (element: HTMLElement, fallen: boolean) => {
     element.classList.add('nh-player');
-    element.hidden = options.invisible;
+    element.classList.toggle('nh-fallen', fallen);
+    // Death undoes invisibility: there is nothing left to hide.
+    element.hidden = options.invisible && !fallen;
     element.style.color = options.fill;
     element.style.setProperty('-webkit-text-stroke-color', options.outline);
   };
@@ -175,8 +177,10 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
 
   const syncActors = (state: GameState) => {
     const seen = new Set<number>();
+    // Once the run is over the level is laid bare, and so is everyone on it.
+    const over = state.over != null;
     state.actors.forEach((actor) => {
-      if (!isVisible(state.level, actor.x, actor.y)) return;
+      if (!over && !isVisible(state.level, actor.x, actor.y)) return;
       seen.add(actor.id);
       let element = actors.get(actor.id);
       if (element == null) {
@@ -184,8 +188,15 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
         actors.set(actor.id, element);
       }
       element.textContent = glyphOf(state, actor);
-      stand(element, actor.x, actor.y);
-      if (actor.id === state.playerId) stylePlayer(element);
+      if (actor.id === state.playerId) {
+        stylePlayer(element, over);
+        // The dead lie flat on their tile, just above the floor.
+        if (over) element.style.transform = `translate3d(${actor.x * tileWidth}px, ${actor.y * tileDepth}px, 1px)`;
+        else stand(element, actor.x, actor.y);
+      } else {
+        element.classList.toggle('nh-faint', over);
+        stand(element, actor.x, actor.y);
+      }
     });
     actors.forEach((element, id) => {
       if (seen.has(id)) return;
@@ -195,6 +206,8 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
 
     const player = getPlayer(state);
     const size = tileDepth * 1.5;
+    // The ring of light goes out with the player.
+    ring.hidden = over;
     ring.style.width = `${size}px`;
     ring.style.height = `${size}px`;
     ring.style.color = options.ring;
@@ -302,7 +315,8 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
 
   const apply = (state: GameState, events: readonly GameEvent[]) => {
     current = state;
-    if (events.some((event) => event.type === 'arrived')) {
+    // Arriving on a level, and dying, each change everything in view at once.
+    if (events.some((event) => event.type === 'arrived' || (event.type === 'died' && event.actorId === state.playerId))) {
       draw(state);
       return;
     }
