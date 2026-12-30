@@ -1,0 +1,171 @@
+/* The CSS 3D view. Colours are custom properties on the stage, so a branch
+   can restyle the whole level by setting them. */
+
+.nh-stage {
+  --nh-paper: #f4f1e8;
+  --nh-ink: #1d1c1a;
+  --nh-ink-faint: #b3ad9e;
+  --nh-wall: #e2dccb;
+  --nh-wall-face: #cfc9ba;
+  --nh-wall-side: #d8d2c2;
+  --nh-wall-remembered: #ebe7da;
+
+  position: relative;
+  overflow: hidden;
+  background: var(--nh-paper);
+  color: var(--nh-ink);
+  perspective: 1600px;
+  perspective-origin: 50% 40%;
+  white-space: pre;
+}
+
+.nh-stage.nh-dark {
+  --nh-paper: #16151a;
+  --nh-ink: #e9e6dc;
+  --nh-ink-faint: #5d5a66;
+  --nh-wall: #2b2932;
+  --nh-wall-face: #201f26;
+  --nh-wall-side: #25242c;
+  --nh-wall-remembered: #1e1d23;
+}
+
+.nh-world {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform-style: preserve-3d;
+  transition-duration: 0.25s;
+  transition-property: transform;
+  transition-timing-function: ease-out;
+}
+
+.nh-plane,
+.nh-strip,
+.nh-side,
+.nh-actor,
+.nh-ring {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+
+.nh-strip,
+.nh-side {
+  transform-origin: 0 0;
+}
+
+/* Every face of a wall gives a glyph the same tile to sit in, so the glyph
+   itself always fits. The colour behind a stretch of text is another matter:
+   the browser paints it to the font's own line measure, which is taller than
+   a tile. Each row and strip is cut off at its own edge so that colour ends
+   exactly where the next surface begins. */
+.nh-plane > div,
+.nh-strip,
+.nh-side {
+  overflow: hidden;
+}
+
+/* A side face is one line of text running north to south, each glyph turned
+   so that its top is the top of the wall. */
+.nh-side {
+  writing-mode: vertical-rl;
+  text-orientation: sideways;
+}
+
+.nh-side[hidden] {
+  display: none;
+}
+
+/* Along a side face a glyph sits in the middle of its tile, which puts the
+   start of a stretch of text short of the tile's edge. The colour behind it
+   is drawn separately and moved back by that much, so it runs from edge to
+   edge of the tiles it covers. */
+.nh-side span {
+  position: relative;
+}
+
+.nh-side .nh-lit::before,
+.nh-side .nh-remembered::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  top: calc(-1 * var(--nh-side-inset));
+  bottom: var(--nh-side-inset);
+  left: -1em;
+  right: -1em;
+  background: var(--nh-wall-side);
+}
+
+.nh-side .nh-remembered::before {
+  background: var(--nh-wall-remembered);
+}
+
+.nh-remembered {
+  color: var(--nh-ink-faint);
+}
+
+.nh-top .nh-lit {
+  background: var(--nh-wall);
+}
+
+.nh-strip .nh-lit {
+  background: var(--nh-wall-face);
+}
+
+.nh-top .nh-remembered,
+.nh-strip .nh-remembered {
+  background: var(--nh-wall-remembered);
+}
+
+/* An actor is a letter standing on its tile, turned to face the camera. */
+.nh-actor {
+  text-align: center;
+  transform-origin: 50% 100%;
+  transition-duration: 0.1s;
+  transition-property: transform;
+  transition-timing-function: ease-out;
+}
+
+.nh-player {
+  font-weight: 700;
+  -webkit-text-stroke-width: 0.09em;
+  paint-order: stroke fill;
+}
+
+/* An invisible player is hidden entirely; the ring is all that shows. */
+.nh-player[hidden] {
+  display: none;
+}
+
+/* The ring lies on the floor under the player and pulses. */
+.nh-ring {
+  box-sizing: border-box;
+  border: 0.09em solid currentColor;
+  border-radius: 50%;
+  box-shadow: 0 0 0.4em 0.12em currentColor, inset 0 0 0.35em 0.06em currentColor;
+  opacity: 0.8;
+  transition-duration: 0.1s;
+  transition-property: transform;
+  transition-timing-function: ease-out;
+  animation-name: nh-pulse;
+  animation-duration: 2.4s;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+@keyframes nh-pulse {
+  0%, 100% { opacity: 0.5; }
+  50% { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nh-world,
+  .nh-actor,
+  .nh-ring {
+    transition-duration: 0s;
+  }
+
+  .nh-ring {
+    animation-name: none;
+  }
+}

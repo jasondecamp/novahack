@@ -1,15 +1,31 @@
 @use '../../styles/tokens';
 
+.frame {
+  position: relative;
+  width: 100%;
+}
+
+.zoom {
+  position: absolute;
+  top: tokens.$space-s;
+  right: tokens.$space-s;
+  display: flex;
+  gap: tokens.$space-xs;
+
+  button {
+    width: tokens.$space-l;
+    height: tokens.$space-l;
+    font-family: tokens.$font-map;
+  }
+}
+
 .map {
-  padding: tokens.$space-m;
+  width: 100%;
+  overflow: hidden;
   border: 1px solid tokens.$color-rule;
   border-radius: tokens.$radius;
   font-family: tokens.$font-map;
-  font-size: tokens.$font-size-map;
   line-height: 1;
-  max-width: 100%;
-  overflow: auto;
-  white-space: pre;
   transition-duration: tokens.$transition-default;
   transition-property: border-color;
 
@@ -24,6 +40,33 @@
   }
 }
 
+.text {
+  width: auto;
+  max-width: 100%;
+  padding: tokens.$space-m;
+  overflow: auto;
+  font-size: tokens.$font-size-map;
+  white-space: pre;
+}
+
 .remembered {
   color: tokens.$color-ink-faint;
+}
+
+.filters {
+  position: absolute;
+  width: 0;
+  height: 0;
+}
+
+.protanopia {
+  filter: url('#vision-protanopia');
+}
+
+.deuteranopia {
+  filter: url('#vision-deuteranopia');
+}
+
+.tritanopia {
+  filter: url('#vision-tritanopia');
 }

@@ -22,8 +22,18 @@ const moves = ['{ArrowRight}', '{ArrowLeft}', '{ArrowDown}', '{ArrowUp}'];
 describe('App', () => {
   beforeEach(() => window.localStorage.clear());
 
-  it('draws the level once, under StrictMode, with the player where the engine put them', () => {
+  it('opens in the 3D view, with one player standing in the world', () => {
     render(<StrictMode><App seed={5} /></StrictMode>);
+    expect(map().querySelectorAll('.nh-stage')).toHaveLength(1);
+    expect(map().querySelectorAll('.nh-player')).toHaveLength(1);
+    expect(map().querySelector('.nh-player')).toHaveTextContent('@');
+  });
+
+  it('draws the level once as plain text, under StrictMode, with the player where the engine put them', async () => {
+    const user = userEvent.setup();
+    render(<StrictMode><App seed={5} /></StrictMode>);
+    await user.selectOptions(screen.getByLabelText('View'), 'Plain text');
+    expect(map().querySelector('.nh-stage')).toBeNull();
     const player = getPlayer(createGame({ seed: 5 }));
     expect(mapText()).toHaveLength(20);
     expect(mapText().join('').split('@')).toHaveLength(2);

@@ -71,4 +71,6 @@ export type GameEvent =
 export type GameOptions = {
   /** Any 32-bit whole number. The same seed and commands always give the same game. */
   seed: number;
+  /** The level to start on, for tests and measurements. A real game starts on 1. */
+  depth?: number;
 };

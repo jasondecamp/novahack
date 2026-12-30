@@ -11,11 +11,17 @@ const seedFromUrl = () => {
   return Number.isInteger(seed) ? seed >>> 0 : Math.floor(Math.random() * 2 ** 32);
 };
 
+// ?depth=<number> starts on a deeper, larger level, for measuring the view.
+const depthFromUrl = () => {
+  const depth = Number(new URLSearchParams(window.location.search).get('depth'));
+  return Number.isInteger(depth) && depth > 0 ? depth : undefined;
+};
+
 const root = document.getElementById('root');
 if (root != null) {
   createRoot(root).render(
     <StrictMode>
-      <App seed={seedFromUrl()} />
+      <App seed={seedFromUrl()} depth={depthFromUrl()} />
     </StrictMode>,
   );
 }

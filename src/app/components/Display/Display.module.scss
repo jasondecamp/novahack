@@ -1,0 +1,19 @@
+@use '../../styles/tokens';
+
+.display {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: tokens.$space-s tokens.$space-m;
+  font-size: tokens.$font-size-s;
+}
+
+.choice {
+  display: flex;
+  align-items: center;
+  gap: tokens.$space-xs;
+}
+
+.label {
+  color: tokens.$color-ink-muted;
+}

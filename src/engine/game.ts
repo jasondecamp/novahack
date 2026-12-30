@@ -41,13 +41,14 @@ const enterLevel = (state: GameState, depth: number) => {
 /** Starts a game. Everything random about it follows from `seed`. */
 export const createGame = (options: GameOptions): GameState => {
   const seed = options.seed >>> 0;
-  const { level, startX, startY } = generateLevel(seed, 1);
+  const depth = Math.max(1, Math.floor(options.depth ?? 1));
+  const { level, startX, startY } = generateLevel(seed, depth);
   const player: Actor = { id: 1, glyph: '@', x: startX, y: startY, speed: normalSpeed, readyAt: 0 };
   const state: GameState = {
     seed,
     streams: { content: createStream(seed, 'content'), play: createStream(seed, 'play') },
     time: 0,
-    depth: 1,
+    depth,
     level,
     actors: [player],
     playerId: player.id,
