@@ -1,0 +1,22 @@
+// Variables only: @use never emits CSS.
+
+$space-xs: 4px;
+$space-s: 8px;
+$space-m: 16px;
+$space-l: 24px;
+
+$radius: 8px;
+$transition-default: 0.2s;
+
+$font-map: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+$font-body: system-ui, -apple-system, 'Segoe UI', sans-serif;
+$font-size-s: 12px;
+$font-size-m: 14px;
+$font-size-map: 20px;
+
+// The void's palette: paper and ink, with no colour of its own.
+$color-paper: #f4f1e8;
+$color-ink: #1d1c1a;
+$color-ink-muted: #6f6b62;
+$color-rule: #cfc9ba;
+$color-focus: #1d1c1a;

@@ -1,0 +1,15 @@
+@use 'tokens';
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: tokens.$color-paper;
+  color: tokens.$color-ink;
+  font-family: tokens.$font-body;
+  font-size: tokens.$font-size-m;
+}

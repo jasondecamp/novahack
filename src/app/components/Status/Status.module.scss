@@ -1,0 +1,22 @@
+@use '../../styles/tokens';
+
+.status {
+  display: flex;
+  gap: tokens.$space-l;
+  margin: 0;
+  font-family: tokens.$font-map;
+  font-size: tokens.$font-size-s;
+}
+
+.item {
+  display: flex;
+  gap: tokens.$space-s;
+
+  dt {
+    color: tokens.$color-ink-muted;
+  }
+
+  dd {
+    margin: 0;
+  }
+}

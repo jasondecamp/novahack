@@ -1,0 +1,20 @@
+{
+  // Type-checks everything (engine, renderers, app, tests, spike, configs).
+  // Vite builds the app; tsc never emits.
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
+    "skipLibCheck": true,
+    "types": ["node", "vitest/globals", "@testing-library/jest-dom/vitest"],
+    "noEmit": true
+  },
+  "include": ["src", "spike", "*.config.ts", "vitest.setup.ts"]
+}

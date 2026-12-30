@@ -1,0 +1,23 @@
+@use '../../styles/tokens';
+
+.map {
+  padding: tokens.$space-m;
+  border: 1px solid tokens.$color-rule;
+  border-radius: tokens.$radius;
+  font-family: tokens.$font-map;
+  font-size: tokens.$font-size-map;
+  line-height: 1;
+  white-space: pre;
+  transition-duration: tokens.$transition-default;
+  transition-property: border-color;
+
+  @media (prefers-reduced-motion: reduce) {
+    transition-duration: 0s;
+  }
+
+  &:focus-visible {
+    border-color: tokens.$color-focus;
+    outline: 2px solid tokens.$color-focus;
+    outline-offset: 2px;
+  }
+}

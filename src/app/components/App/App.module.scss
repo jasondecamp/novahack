@@ -1,0 +1,22 @@
+@use '../../styles/tokens';
+
+.app {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: tokens.$space-m;
+  padding: tokens.$space-l;
+}
+
+.title {
+  margin: 0;
+  font-family: tokens.$font-map;
+  font-size: tokens.$font-size-map;
+  font-weight: 400;
+}
+
+.help {
+  margin: 0;
+  color: tokens.$color-ink-muted;
+  font-size: tokens.$font-size-s;
+}
