@@ -251,7 +251,7 @@ describe('createCss3dView', () => {
     expect(zoomOf(container)).toBeCloseTo(1.2);
   });
 
-  it('shows death: the player toppled and struck out, ink pooling, and the level laid bare and faint', () => {
+  it('shows death: the player spun away, a dagger left in their place, and the level laid bare and faint', () => {
     const { state, container, view } = start(1, 1);
     // A creature the player never saw, walled in, and the one that does the killing.
     addCreature(state, 'widow', 17, 5);
@@ -275,10 +275,17 @@ describe('createCss3dView', () => {
     const player = container.querySelector<HTMLElement>('.nh-player');
     expect(player).toBe(standing);
     expect(container.querySelector('.nh-floor')).toBe(floor);
-    expect(player).toHaveClass('nh-fallen');
-    expect(player?.style.transform).toContain('rotateZ(-90deg)');
-    expect(player?.style.transform).not.toContain('rotateX');
-    expect(container.querySelector('.nh-ring')).toHaveClass('nh-pool');
+    expect(player?.style.transform).toBe(standing?.style.transform);
+    expect(player?.querySelector('.nh-dying')).toHaveTextContent('@');
+    expect(container.querySelector('.nh-ring')).toHaveClass('nh-out');
+    expect(container.querySelector('.nh-stage')).not.toHaveClass('nh-settled');
+
+    // A burst of eight strokes, and a dagger that waits for the rest to finish.
+    expect(container.querySelectorAll('.nh-burst i')).toHaveLength(8);
+    const grave = container.querySelector<HTMLElement>('.nh-grave');
+    expect(grave).toHaveTextContent('†');
+    expect(grave?.style.transform).toBe(player?.style.transform);
+    expect(Number.parseFloat(grave?.style.animationDelay ?? '')).toBeGreaterThanOrEqual(1700);
 
     expectInStep(container, state);
     expect(layerText(state, 'floor', 5).charAt(17)).toBe('.');
@@ -286,6 +293,13 @@ describe('createCss3dView', () => {
     expect(container.querySelectorAll('.nh-top .nh-lit')).toHaveLength(0);
     const others = [...container.querySelectorAll('.nh-actor:not(.nh-player)')];
     expect(others.map((other) => other.textContent).sort()).toEqual(['e', 'w']);
+    expect(container.querySelectorAll('.nh-grave')).toHaveLength(1);
+
+    // Drawn again afterwards, it shows the end without replaying it.
+    view.setOptions({ dark: true });
+    expect(container.querySelector('.nh-stage')).toHaveClass('nh-settled');
+    expect(container.querySelectorAll('.nh-grave')).toHaveLength(1);
+    expect(container.querySelector('.nh-dying')).not.toBeNull();
     others.forEach((other) => expect(other).toHaveClass('nh-faint'));
 
     // The change spreads from where the player fell: the further, the later.

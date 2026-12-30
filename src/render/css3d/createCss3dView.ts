@@ -96,6 +96,7 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
   cursor.hidden = true;
   // The tile being looked at, if the player is looking around.
   let cursorAt: { x: number; y: number } | undefined;
+
   stage.append(world);
   container.append(stage);
   const actors = new Map<number, HTMLElement>();
@@ -178,13 +179,32 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
     return element;
   };
 
-  const stylePlayer = (element: HTMLElement, fallen: boolean) => {
+  const stylePlayer = (element: HTMLElement, dead: boolean) => {
     element.classList.add('nh-player');
-    element.classList.toggle('nh-fallen', fallen);
     // Death undoes invisibility: there is nothing left to hide.
-    element.hidden = options.invisible && !fallen;
+    element.hidden = options.invisible && !dead;
     element.style.color = options.fill;
     element.style.setProperty('-webkit-text-stroke-color', options.outline);
+  };
+
+  // Stands the burst and the dagger on the tile the player died on. The
+  // dagger waits until the last of the level has finished changing.
+  const markDeath = (state: GameState, x: number, y: number) => {
+    const burst = makeActor();
+    burst.className = 'nh-burst';
+    burst.setAttribute('aria-hidden', 'true');
+    for (let stroke = 0; stroke < 8; stroke += 1) {
+      const line = document.createElement('i');
+      line.style.setProperty('--nh-angle', `${stroke * 45}deg`);
+      burst.append(line);
+    }
+    const grave = makeActor();
+    grave.className = 'nh-grave';
+    grave.textContent = '†';
+    const furthest = Math.max(x, state.level.width - 1 - x, y, state.level.height - 1 - y);
+    grave.style.animationDelay = `${Math.max(1700, Math.min(2400, furthest * 45) + 1200)}ms`;
+    stand(burst, x, y);
+    stand(grave, x, y);
   };
 
   const glyphOf = (state: GameState, actor: { id: number; glyph: string }) =>
@@ -202,17 +222,22 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
         element = makeActor();
         actors.set(actor.id, element);
       }
-      element.textContent = glyphOf(state, actor);
       if (actor.id === state.playerId) {
         stylePlayer(element, over);
-        // The dead lie on the floor of their tile, toppled onto their side.
-        if (over) {
-          element.style.transform =
-            `translate3d(${actor.x * tileWidth}px, ${actor.y * tileDepth}px, 1px) rotateZ(-90deg)`;
-        } else {
-          stand(element, actor.x, actor.y);
+        stand(element, actor.x, actor.y);
+        if (!over) {
+          element.textContent = glyphOf(state, actor);
+        } else if (element.querySelector('.nh-dying') == null) {
+          // The letter goes inside a wrapper that can spin and shrink
+          // without disturbing how it stands on its tile.
+          const dying = document.createElement('span');
+          dying.className = 'nh-dying';
+          dying.textContent = glyphOf(state, actor);
+          element.replaceChildren(dying);
+          markDeath(state, actor.x, actor.y);
         }
       } else {
+        element.textContent = glyphOf(state, actor);
         if (over && !element.classList.contains('nh-faint')) {
           // One the player could see fades with the level; one they couldn't is written in with it.
           element.style.animationName = isVisible(state.level, actor.x, actor.y) ? 'none' : '';
@@ -230,8 +255,8 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
 
     const player = getPlayer(state);
     const size = tileDepth * 1.5;
-    // The ring of light goes out with the player, and ink pools where it was.
-    ring.classList.toggle('nh-pool', over);
+    // The ring of light fades out with the player.
+    ring.classList.toggle('nh-out', over);
     ring.style.width = `${size}px`;
     ring.style.height = `${size}px`;
     ring.style.color = options.ring;
@@ -274,6 +299,8 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
     current = state;
     clear();
     stage.classList.toggle('nh-dark', options.dark);
+    // A run that was already over when it is drawn shows its end, not the dying.
+    stage.classList.toggle('nh-settled', state.over != null);
 
     const { width, height } = state.level;
     stageWidth = container.clientWidth > 0 ? container.clientWidth : 960;
@@ -347,6 +374,7 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
     // again: what is there is rewritten where it stands, so that the letter
     // can fall and the change can spread from it.
     const playerDied = events.some((event) => event.type === 'died' && event.actorId === state.playerId);
+    if (playerDied) stage.classList.remove('nh-settled');
     if (playerDied || events.some((event) => event.type === 'levelRevealed')) {
       for (let y = 0; y < state.level.height; y += 1) write(state, y);
       for (let boundary = 1; boundary < state.level.width; boundary += 1) writeSide(state, boundary);

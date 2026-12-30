@@ -180,57 +180,94 @@
   paint-order: stroke fill;
 }
 
-/* The dead. The player's letter topples: it falls onto its side on the
-   floor, loses its colour, and is struck out with a heavy stroke of ink, as
-   a deleted word is. Everyone else is as faint as a memory. */
-.nh-fallen {
-  opacity: 0.75;
-  transition-duration: 0.7s;
-  transition-property: transform, opacity;
-  transition-timing-function: ease-in;
+/* The player's death. Their letter spins where it stands, shrinks as it
+   spins, and is gone in a burst of short strokes. The ring of light fades.
+   When everything else has finished, a dagger drops onto the spot. */
+.nh-dying {
+  display: inline-block;
+  animation-name: nh-spin-out;
+  animation-duration: 1.2s;
+  animation-timing-function: ease-in;
+  animation-fill-mode: forwards;
 }
 
-.nh-fallen::after {
-  content: '';
+@keyframes nh-spin-out {
+  0% { transform: rotateY(0) scale(1); }
+  45% { transform: rotateY(720deg) scale(1); }
+  100% { transform: rotateY(1980deg) scale(0); }
+}
+
+.nh-burst,
+.nh-grave {
   position: absolute;
+  left: 0;
+  top: 0;
+  text-align: center;
+  transform-origin: 50% 100%;
+  pointer-events: none;
+}
+
+.nh-burst i {
+  position: absolute;
+  left: 50%;
   top: 50%;
-  left: -55%;
-  width: 210%;
-  height: 0.16em;
-  margin-top: -0.08em;
+  width: 0.12em;
+  height: 0.6em;
+  margin: -0.3em 0 0 -0.06em;
   background: var(--nh-ink);
-  transform: rotate(-14deg);
-  animation-name: nh-strike;
-  animation-duration: 0.35s;
-  animation-delay: 0.7s;
+  opacity: 0;
+  animation-name: nh-burst;
+  animation-duration: 0.5s;
+  animation-delay: 1.15s;
   animation-timing-function: ease-out;
+}
+
+@keyframes nh-burst {
+  0% { opacity: 1; transform: rotate(var(--nh-angle)) translateY(-0.1em) scaleY(0.3); }
+  100% { opacity: 0; transform: rotate(var(--nh-angle)) translateY(-1.7em) scaleY(1); }
+}
+
+/* The dagger falls from above the floor and settles with a small bounce.
+   The view delays it until the rest of the level has finished changing. */
+.nh-grave {
+  font-weight: 700;
+  animation-name: nh-drop;
+  animation-duration: 0.6s;
+  animation-timing-function: ease-in;
   animation-fill-mode: backwards;
 }
 
-@keyframes nh-strike {
-  from { clip-path: inset(0 100% 0 0); }
-  to { clip-path: inset(0 0 0 0); }
+@keyframes nh-drop {
+  0% { translate: 0 0 12em; opacity: 0; }
+  20% { opacity: 1; }
+  70% { translate: 0 0 0; }
+  85% { translate: 0 0 0.3em; }
+  100% { translate: 0 0 0; }
+}
+
+.nh-ring.nh-out {
+  opacity: 0;
+  animation-name: none;
+  transition-duration: 1s;
+  transition-property: opacity;
 }
 
 .nh-faint {
   color: var(--nh-ink-faint);
 }
 
-/* Where the ring of light was, ink pools under the fallen and spreads. */
-.nh-ring.nh-pool {
-  border: 0;
-  background: var(--nh-ink);
-  box-shadow: 0 0 0.5em 0.2em var(--nh-ink);
-  opacity: 0.3;
-  animation-name: nh-pool;
-  animation-duration: 1.6s;
-  animation-timing-function: ease-out;
-  animation-iteration-count: 1;
-  animation-fill-mode: backwards;
+/* A death that is drawn after the fact shows how it ended, without replaying it. */
+.nh-settled .nh-dying {
+  visibility: hidden;
 }
 
-@keyframes nh-pool {
-  from { opacity: 0; scale: 0.2; }
+.nh-settled .nh-dying,
+.nh-settled .nh-burst i,
+.nh-settled .nh-grave,
+.nh-settled .nh-dimmed,
+.nh-settled .nh-revealed,
+.nh-settled .nh-faint {
+  animation-name: none;
 }
 
 /* An invisible player is hidden entirely; the ring is all that shows. */
@@ -267,11 +304,16 @@
   }
 
   .nh-ring,
-  .nh-ring.nh-pool,
   .nh-dimmed,
   .nh-revealed,
   .nh-faint,
-  .nh-fallen::after {
+  .nh-burst i,
+  .nh-grave {
+    animation-name: none;
+  }
+
+  .nh-dying {
+    visibility: hidden;
     animation-name: none;
   }
 }
