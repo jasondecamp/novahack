@@ -13,6 +13,7 @@ Conventions are ported from Jason's react-pong (which took them from react-snow,
 ```bash
 pnpm install          # Node 24, pnpm 12
 pnpm dev              # the game (Vite) at http://localhost:5319; the spike is at /spike/
+                      # ?seed=<n> replays a game; ?depth=<n> starts on a deeper, larger level
 pnpm build            # the game -> dist/
 pnpm lint             # ESLint 10 flat config
 pnpm typecheck        # tsc --noEmit
@@ -39,6 +40,7 @@ These are settled, and `eslint.config.js` enforces the first three:
   - Terrain can change. A level marks the tiles a rule has made indestructible (`fixed`): its boundary and its stairs.
 - **`src/render/`** holds the views. `view.ts` is the interface every one implements: `draw(state)`, `apply(state, events)`, `destroy()`. `text/` is the plain 2D text view, which shows what the player sees and, marked apart, what they remember. It may import the engine; it never imports React or the shell.
 - **`src/app/`** is the React shell. `gameStore.ts` owns one game: `dispatch` steps the engine, passes the events to the attached views, and publishes a snapshot (time and messages) that components read with `useSyncExternalStore`. `keyMap.ts` holds the commands a key can be bound to, the default and vi-keys presets, and rebinding; `useKeyMap.ts` remembers the player's bindings in `localStorage`. The engine never sees a key.
+  - `css3d/` is the 3D view, built from **planes of text**: the floor is one element, the wall tops another, each row's south-facing wall faces a strip, the side faces a strip to each line between columns, and only actors are elements of their own. After a step the view checks only the rows and strips within sight of the player. Never give each tile its own transformed element; the phase 1 spike showed that does not scale (docs/PLAN.md). It ships one plain stylesheet, `css3d.css`, with classes prefixed `nh-` and its colours as `--nh-*` custom properties on the stage. The view's inline styles are sizes, transforms, and the player's two colours. The level is laid out once, at one glyph size; zooming and following the player change only the world's transform, so both animate without a rebuild.
 - **`spike/`** is phase 1's throwaway CSS 3D measurement. It is not part of the game and goes when phase 3 has a real renderer.
 - **Keyboard rule:** keys are heard only while the map has focus; a key that means a command is consumed with `preventDefault`, and every other key passes through.
 
@@ -50,8 +52,10 @@ src/
   render/
     view.ts                   # the View type
     text/                     # renderText (state -> rows of runs), createTextView (rows -> DOM)
+    css3d/                    # layers (state -> a surface's rows), createCss3dView, css3d.css
   app/
     main.tsx, gameStore.ts, GameContext.ts, keyMap.ts, useKeyMap.ts, messages.ts
+    display.ts, palette.ts    # display settings; role and god colours
     components/<Name>/        # <Name>.tsx + <Name>.module.scss
     styles/                   # _tokens.scss, global.scss
   test/                       # test helpers (playCommands, withLevel); not shipped

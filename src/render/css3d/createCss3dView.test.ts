@@ -1,0 +1,203 @@
+import { createGame, getPlayer, step } from '../../engine';
+import type { GameState } from '../../engine';
+import { testRoom, withLevel } from '../../test/withLevel';
+import { createCss3dView } from './createCss3dView';
+import { layerText, sideText } from './layers';
+
+const textOf = (container: HTMLElement, selector: string) =>
+  [...container.querySelectorAll(selector)].map((row) => row.textContent);
+
+const expectInStep = (container: HTMLElement, state: GameState) => {
+  const rows = Array.from({ length: state.level.height }, (_, y) => y);
+  expect(textOf(container, '.nh-floor > div')).toEqual(rows.map((y) => layerText(state, 'floor', y)));
+  expect(textOf(container, '.nh-top > div')).toEqual(rows.map((y) => layerText(state, 'top', y)));
+  expect(textOf(container, '.nh-strip')).toEqual(rows.map((y) => layerText(state, 'face', y)));
+  const sides = [...container.querySelectorAll<HTMLElement>('.nh-side')];
+  expect(sides.map((side) => side.textContent)).toEqual(sides.map((_, index) => sideText(state, index + 1)));
+  sides.forEach((side) => expect(side.hidden).toBe(side.textContent?.trim() === ''));
+};
+
+describe('createCss3dView', () => {
+  const start = (x = 14, y = 5) => {
+    const state = withLevel(createGame({ seed: 1 }), testRoom, x, y);
+    const container = document.createElement('div');
+    const view = createCss3dView(container);
+    view.draw(state);
+    return { state, container, view };
+  };
+
+  it('draws the level as planes of text, not an element per tile', () => {
+    const { state, container } = start();
+    expectInStep(container, state);
+    expect(container.querySelectorAll('.nh-plane')).toHaveLength(2);
+    expect(container.querySelectorAll('.nh-strip')).toHaveLength(state.level.height);
+    expect(container.querySelectorAll('.nh-side')).toHaveLength(state.level.width - 1);
+    // Two planes, a strip to each row and each line between columns, a ring,
+    // and the player: nothing grows with the level's area.
+    expect(container.querySelector('.nh-world')?.children).toHaveLength(state.level.height + state.level.width + 3);
+  });
+
+  it('puts floor on the floor, walls on top, and faces only over open ground', () => {
+    const { state } = start(1, 1);
+    expect(layerText(state, 'floor', 1).startsWith(' .....')).toBe(true);
+    expect(layerText(state, 'top', 0).startsWith('#####')).toBe(true);
+    expect(layerText(state, 'top', 1).startsWith('#     ')).toBe(true);
+    expect(layerText(state, 'face', 0).startsWith(' ####')).toBe(true);
+    expect(layerText(state, 'face', 1).trim()).toBe('');
+  });
+
+  it('gives walls side faces where there is open ground beside them, and shows only those strips', () => {
+    const { state, container } = start(1, 1);
+    // The room's west wall faces east along the line between columns 0 and 1.
+    expect(sideText(state, 1).startsWith(' ####')).toBe(true);
+    // Open floor on both sides of a line has no face.
+    expect(sideText(state, 3).trim()).toBe('');
+    const sides = [...container.querySelectorAll<HTMLElement>('.nh-side')];
+    expect(sides[0]?.hidden).toBe(false);
+    expect(sides[2]?.hidden).toBe(true);
+  });
+
+  it('shows a side face on each side of a pillar', () => {
+    const { state } = start(4, 3);
+    // The pillar fills columns 6 and 7 of rows 3 and 4.
+    expect(sideText(state, 6).charAt(3)).toBe('#');
+    expect(sideText(state, 6).charAt(4)).toBe('#');
+    expect(sideText(state, 7).trim()).toBe('');
+  });
+
+  it('wears the letter of the race it is told, lookalikes too', () => {
+    const { container, view } = start(5, 6);
+    view.setOptions({ glyph: 'D', decoys: 6 });
+    const letters = [...container.querySelectorAll('.nh-actor')].map((actor) => actor.textContent);
+    expect(letters).toHaveLength(7);
+    expect(new Set(letters)).toEqual(new Set(['D']));
+  });
+
+  it('stands the player in the world as their own element', () => {
+    const { container } = start();
+    const player = container.querySelector('.nh-player');
+    expect(player).toHaveTextContent('@');
+    expect(player).toHaveClass('nh-actor');
+    expect(textOf(container, '.nh-floor > div').join('')).not.toContain('@');
+  });
+
+  it('keeps up with the game from its events alone', () => {
+    const { state, container, view } = start();
+    const before = container.querySelector<HTMLElement>('.nh-player')?.style.transform;
+    view.apply(state, step(state, { type: 'dig', dx: 1, dy: 0 }));
+    view.apply(state, step(state, { type: 'move', dx: 1, dy: 0 }));
+    view.apply(state, step(state, { type: 'move', dx: -1, dy: 1 }));
+    expectInStep(container, state);
+    expect(container.querySelector<HTMLElement>('.nh-player')?.style.transform).not.toBe(before);
+    expect(container.querySelectorAll('.nh-player')).toHaveLength(1);
+  });
+
+  it('marks what is remembered but out of sight', () => {
+    const { state, container, view } = start(1, 1);
+    for (let moves = 0; moves < 20; moves += 1) view.apply(state, step(state, { type: 'move', dx: 1, dy: 0 }));
+    expect(container.querySelector('.nh-top .nh-remembered')?.textContent).toContain('#');
+    expect(container.querySelector('.nh-floor .nh-remembered')?.textContent).toContain('.');
+  });
+
+  it('draws the new level on arriving, at its new size', () => {
+    const { state, container, view } = start(17, 6);
+    view.apply(state, step(state, { type: 'descend' }));
+    expect(container.querySelectorAll('.nh-strip')).toHaveLength(state.level.height);
+    expectInStep(container, state);
+    expect(container.querySelectorAll('.nh-player')).toHaveLength(1);
+  });
+
+  it('draws the player in the two colours of their role, over a ring in the colour of their god', () => {
+    const { container, view } = start();
+    view.setOptions({ fill: '#d6402b', outline: '#3a2a00', ring: '#19b5c8' });
+    const player = container.querySelector<HTMLElement>('.nh-player');
+    const ring = container.querySelector<HTMLElement>('.nh-ring');
+    expect(player?.style.color).toBe('rgb(214, 64, 43)');
+    expect(player?.style.getPropertyValue('-webkit-text-stroke-color')).toBe('rgb(58, 42, 0)');
+    expect(ring?.style.color).toBe('rgb(25, 181, 200)');
+  });
+
+  it('hides an invisible player entirely and leaves the ring', () => {
+    const { container, view } = start();
+    view.setOptions({ invisible: true, dark: true });
+    expect(container.querySelector<HTMLElement>('.nh-player')?.hidden).toBe(true);
+    expect(container.querySelector('.nh-ring')).not.toBeNull();
+    expect(container.querySelector('.nh-stage')).toHaveClass('nh-dark');
+  });
+
+  // The largest level, which is far wider than the stage at the opening size.
+  const startLarge = () => {
+    const state = createGame({ seed: 1, depth: 11 });
+    const container = document.createElement('div');
+    const view = createCss3dView(container);
+    view.draw(state);
+    return { state, container, view };
+  };
+
+  const transformOf = (container: HTMLElement) => container.querySelector<HTMLElement>('.nh-world')?.style.transform ?? '';
+  const zoomOf = (container: HTMLElement) => Number(/scale3d\(([\d.]+)/.exec(transformOf(container))?.[1]);
+  const panOf = (container: HTMLElement) => /translate3d\([^)]*\)/.exec(transformOf(container))?.[0];
+
+  it('zooms by scaling the world it has already built, between a furthest and a nearest', () => {
+    const { container, view } = startLarge();
+    const built = container.querySelector('.nh-floor');
+    expect(zoomOf(container)).toBe(1);
+    view.zoomBy(2);
+    expect(zoomOf(container)).toBeCloseTo(1.44);
+    view.zoomBy(-1);
+    expect(zoomOf(container)).toBeCloseTo(1.2);
+
+    view.zoomBy(-40);
+    const furthest = zoomOf(container);
+    expect(furthest).toBeLessThan(0.5);
+    view.zoomBy(-1);
+    expect(zoomOf(container)).toBeCloseTo(furthest);
+    view.zoomBy(1);
+    expect(zoomOf(container)).toBeCloseTo(furthest * 1.2);
+
+    view.zoomBy(40);
+    expect(zoomOf(container)).toBeCloseTo(56 / 22);
+    expect(container.querySelector('.nh-floor')).toBe(built);
+    expect(container.querySelector<HTMLElement>('.nh-stage')?.style.fontSize).toBe('22px');
+  });
+
+  it('keeps the player at the centre at every zoom, and follows them', () => {
+    const { state, container, view } = startLarge();
+    const atOpening = panOf(container);
+    expect(atOpening).not.toBe('translate3d(0px, 0px, 0)');
+    view.zoomBy(-40);
+    expect(panOf(container)).toBe(atOpening);
+    view.zoomBy(43);
+    expect(panOf(container)).toBe(atOpening);
+
+    // The starting room is at least four tiles wide, so one of these has room.
+    let events = step(state, { type: 'move', dx: 1, dy: 0 });
+    if (!events.some((event) => event.type === 'moved')) events = step(state, { type: 'move', dx: -1, dy: 0 });
+    expect(events.some((event) => event.type === 'moved')).toBe(true);
+    view.apply(state, events);
+    expect(panOf(container)).not.toBe(atOpening);
+  });
+
+  it('keeps its zoom from one level to the next', () => {
+    const { state, container, view } = start(17, 6);
+    view.zoomBy(2);
+    view.apply(state, step(state, { type: 'descend' }));
+    expect(zoomOf(container)).toBeCloseTo(1.44);
+  });
+
+  it('stands lookalikes near the player without touching the game', () => {
+    const { state, container, view } = start(5, 6);
+    const before = JSON.stringify(state);
+    view.setOptions({ decoys: 6 });
+    const lookalikes = [...container.querySelectorAll('.nh-actor:not(.nh-player)')];
+    expect(lookalikes).toHaveLength(6);
+    lookalikes.forEach((lookalike) => expect(lookalike).toHaveTextContent(getPlayer(state).glyph));
+    expect(JSON.stringify(state)).toBe(before);
+  });
+
+  it('removes everything on destroy', () => {
+    const { container, view } = start();
+    view.destroy();
+    expect(container.children).toHaveLength(0);
+  });
+});

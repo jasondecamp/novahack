@@ -14,7 +14,7 @@ const directions = {
 type Direction = keyof typeof directions;
 
 /** Everything the player can bind a key to. */
-export type CommandId = `move${Direction}` | `dig${Direction}` | 'wait' | 'descend';
+export type CommandId = `move${Direction}` | `dig${Direction}` | 'wait' | 'descend' | 'zoomIn' | 'zoomOut';
 
 /**
  * Which keys mean which command. A key is a `KeyboardEvent.code`, with
@@ -30,6 +30,8 @@ export const commandIds: readonly CommandId[] = [
   ...directionNames.map((name) => `dig${name}` as const),
   'wait',
   'descend',
+  'zoomIn',
+  'zoomOut',
 ];
 
 const directionLabels: Record<Direction, string> = {
@@ -46,22 +48,33 @@ const directionLabels: Record<Direction, string> = {
 export const commandLabel = (id: CommandId) => {
   if (id === 'wait') return 'Wait';
   if (id === 'descend') return 'Go down stairs';
+  if (id === 'zoomIn') return 'Zoom in';
+  if (id === 'zoomOut') return 'Zoom out';
   const dig = id.startsWith('dig');
   const name = id.slice(dig ? 'dig'.length : 'move'.length) as Direction;
   return `${dig ? 'Dig' : 'Move'} ${directionLabels[name]}`;
 };
 
-/** The engine command a binding stands for. The engine never sees a key. */
-export const commandFor = (id: CommandId): Command => {
+/**
+ * The engine command a binding stands for, or nothing if it is the shell's
+ * own business, as zooming is. The engine never sees a key.
+ */
+export const commandFor = (id: CommandId): Command | undefined => {
   if (id === 'wait') return { type: 'wait' };
   if (id === 'descend') return { type: 'descend' };
+  if (id === 'zoomIn' || id === 'zoomOut') return undefined;
   const type = id.startsWith('dig') ? 'dig' : 'move';
   const direction = directions[id.slice(type.length) as Direction];
   return { type, ...direction };
 };
 
 const build = (keys: Record<Direction, string[]>, wait: string[]): KeyMap => {
-  const keyMap = { wait, descend: ['Shift+Period'] } as KeyMap;
+  const keyMap = {
+    wait,
+    descend: ['Shift+Period'],
+    zoomIn: ['Equal', 'NumpadAdd'],
+    zoomOut: ['Minus', 'NumpadSubtract'],
+  } as KeyMap;
   directionNames.forEach((name) => {
     keyMap[`move${name}`] = [...keys[name]];
     keyMap[`dig${name}`] = keys[name].map((key) => `Shift+${key}`);
@@ -131,6 +144,10 @@ const codeLabels: Record<string, string> = {
   ArrowLeft: 'Left arrow',
   ArrowRight: 'Right arrow',
   Period: '.',
+  Equal: '=',
+  Minus: '-',
+  NumpadAdd: 'Number pad +',
+  NumpadSubtract: 'Number pad -',
   Comma: ',',
   Space: 'Space',
   Enter: 'Enter',
