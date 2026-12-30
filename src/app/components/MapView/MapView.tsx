@@ -24,7 +24,6 @@ const css3dOptions = (display: DisplaySettings): Css3dOptions => ({
   ring: ringColours[display.god][display.ground],
   invisible: display.invisible,
   dark: display.ground === 'dark',
-  decoys: display.lookalikes,
 });
 
 // What each kind of colour-blindness does to colour, as a matrix an SVG

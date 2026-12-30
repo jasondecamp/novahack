@@ -1,8 +1,8 @@
 // @vitest-environment node
-import { isFixed, parseLevel, terrainAt } from './level';
+import { findTerrain, isFixed, parseLevel, terrainAt } from './level';
 
 describe('level', () => {
-  const level = parseLevel(['#####', '#.###', '#.>.#', '#####']);
+  const level = parseLevel(['#####', '#.###', '#<>.#', '#####']);
 
   it('reads terrain from rows of text', () => {
     expect(level.width).toBe(5);
@@ -10,12 +10,16 @@ describe('level', () => {
     expect(terrainAt(level, 1, 1)).toBe('floor');
     expect(terrainAt(level, 2, 1)).toBe('wall');
     expect(terrainAt(level, 2, 2)).toBe('stairsDown');
+    expect(terrainAt(level, 1, 2)).toBe('stairsUp');
+    expect(findTerrain(level, 'stairsUp')).toEqual({ x: 1, y: 2 });
+    expect(findTerrain(parseLevel(['###', '#.#', '###']), 'stairsUp')).toBeUndefined();
   });
 
   it('fixes the outer boundary and the stairs, and nothing else', () => {
     expect(isFixed(level, 0, 2)).toBe(true);
     expect(isFixed(level, 4, 3)).toBe(true);
     expect(isFixed(level, 2, 2)).toBe(true);
+    expect(isFixed(level, 1, 2)).toBe(true);
     expect(isFixed(level, 2, 1)).toBe(false);
     expect(isFixed(level, 1, 1)).toBe(false);
   });

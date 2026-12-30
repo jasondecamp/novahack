@@ -1,6 +1,6 @@
 import type { Level, Terrain } from './types';
 
-const terrainOf: Record<string, Terrain> = { '#': 'wall', '.': 'floor', '>': 'stairsDown' };
+const terrainOf: Record<string, Terrain> = { '#': 'wall', '.': 'floor', '>': 'stairsDown', '<': 'stairsUp' };
 
 /** A level of solid wall, for a generator to carve. Its outer boundary is fixed. */
 export const createLevel = (width: number, height: number): Level => {
@@ -22,7 +22,7 @@ export const createLevel = (width: number, height: number): Level => {
 };
 
 /**
- * Builds a level from rows of `#`, `.`, and `>`. The edge of a level and its
+ * Builds a level from rows of `#`, `.`, `>`, and `<`. The edge of a level and its
  * stairs are among the things that can never be destroyed.
  */
 export const parseLevel = (rows: readonly string[]): Level => {
@@ -51,6 +51,12 @@ export const isFixed = (level: Level, x: number, y: number) =>
 export const isVisible = (level: Level, x: number, y: number) =>
   (inBounds(level, x, y) ? level.visible[y * level.width + x] : undefined) ?? false;
 
+/** Where a kind of terrain is on a level, if it is there at all. */
+export const findTerrain = (level: Level, terrain: Terrain) => {
+  const index = level.terrain.indexOf(terrain);
+  return index < 0 ? undefined : { x: index % level.width, y: Math.floor(index / level.width) };
+};
+
 export const isSeen = (level: Level, x: number, y: number) =>
   (inBounds(level, x, y) ? level.seen[y * level.width + x] : undefined) ?? false;
 
@@ -58,5 +64,5 @@ export const isSeen = (level: Level, x: number, y: number) =>
 export const setTerrain = (level: Level, x: number, y: number, terrain: Terrain) => {
   if (!inBounds(level, x, y)) return;
   level.terrain[y * level.width + x] = terrain;
-  if (terrain === 'stairsDown') level.fixed[y * level.width + x] = true;
+  if (terrain === 'stairsDown' || terrain === 'stairsUp') level.fixed[y * level.width + x] = true;
 };

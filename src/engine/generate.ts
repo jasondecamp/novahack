@@ -6,7 +6,7 @@ type Room = { left: number; top: number; width: number; height: number };
 
 export type GeneratedLevel = {
   level: Level;
-  /** Where someone arriving on the level stands. */
+  /** Where the stairs up are, which is where someone arriving from above stands. */
   startX: number;
   startY: number;
 };
@@ -34,8 +34,8 @@ const centre = (room: Room) => ({
 });
 
 /**
- * Builds a level of rooms joined by corridors, with stairs down in the room
- * furthest along. Its layout follows from the seed and the depth alone, so it
+ * Builds a level of rooms joined by corridors, with stairs up in the first
+ * room and stairs down in the room furthest along. Its layout follows from the seed and the depth alone, so it
  * is the same level whoever plays it and however they got there.
  */
 export const generateLevel = (seed: number, depth: number): GeneratedLevel => {
@@ -83,6 +83,7 @@ export const generateLevel = (seed: number, depth: number): GeneratedLevel => {
     stairsY = randomInt(rng, last.top, last.top + last.height);
   }
   if (terrainAt(level, stairsX, stairsY) === 'floor') setTerrain(level, stairsX, stairsY, 'stairsDown');
+  setTerrain(level, start.x, start.y, 'stairsUp');
 
   return { level, startX: start.x, startY: start.y };
 };

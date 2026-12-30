@@ -18,6 +18,7 @@ pnpm build            # the game -> dist/
 pnpm lint             # ESLint 10 flat config
 pnpm typecheck        # tsc --noEmit
 pnpm test             # Vitest
+pnpm sim              # the balance harness: scripted games over many seeds (--games, --seed, --goal)
 ```
 
 ## Architecture rules
@@ -37,10 +38,14 @@ These are settled, and `eslint.config.js` enforces the first three:
   - `generate.ts` builds a level of rooms and corridors. Every open tile is reachable from the start, and there is one flight of stairs.
   - `sight.ts` is symmetric shadowcasting: between two open tiles, each sees the other or neither does. A level records what is `visible` now and what has been `seen`.
   - Every action costs game time, scaled by the actor's speed. An action that does nothing costs none. After the player acts, `step` gives every other actor the turns that fall before the player's next one.
+  - `creatures.ts` is the bestiary, as data: the engine has no code for any one creature. `populate.ts` fills a new level from the seed and depth alone.
+  - The player's level is `state.level` and `state.actors`; levels they have left are kept in `state.floors`, frozen until they return.
+  - `save.ts` turns the whole game into text and back. Bump `saveVersion` whenever the shape of the state changes.
   - Terrain can change. A level marks the tiles a rule has made indestructible (`fixed`): its boundary and its stairs.
 - **`src/render/`** holds the views. `view.ts` is the interface every one implements: `draw(state)`, `apply(state, events)`, `destroy()`. `text/` is the plain 2D text view, which shows what the player sees and, marked apart, what they remember. It may import the engine; it never imports React or the shell.
 - **`src/app/`** is the React shell. `gameStore.ts` owns one game: `dispatch` steps the engine, passes the events to the attached views, and publishes a snapshot (time and messages) that components read with `useSyncExternalStore`. `keyMap.ts` holds the commands a key can be bound to, the default and vi-keys presets, and rebinding; `useKeyMap.ts` remembers the player's bindings in `localStorage`. The engine never sees a key.
   - `css3d/` is the 3D view, built from **planes of text**: the floor is one element, the wall tops another, each row's south-facing wall faces a strip, the side faces a strip to each line between columns, and only actors are elements of their own. After a step the view checks only the rows and strips within sight of the player. Never give each tile its own transformed element; the phase 1 spike showed that does not scale (docs/PLAN.md). It ships one plain stylesheet, `css3d.css`, with classes prefixed `nh-` and its colours as `--nh-*` custom properties on the stage. The view's inline styles are sizes, transforms, and the player's two colours. The level is laid out once, at one glyph size; zooming and following the player change only the world's transform, so both animate without a rebuild.
+- **`src/sim/`** is the balance harness: `bot.ts` is a scripted player that knows only what a player would, and `simulate.ts` plays it over many seeds. It imports the engine alone and runs in Node.
 - **`spike/`** is phase 1's throwaway CSS 3D measurement. It is not part of the game and goes when phase 3 has a real renderer.
 - **Keyboard rule:** keys are heard only while the map has focus; a key that means a command is consumed with `preventDefault`, and every other key passes through.
 
@@ -48,7 +53,7 @@ These are settled, and `eslint.config.js` enforces the first three:
 
 ```
 src/
-  engine/                     # rng, types, level, generate, sight, game, index.ts; no DOM, no React
+  engine/                     # rng, types, level, generate, populate, creatures, sight, game, save; no DOM, no React
   render/
     view.ts                   # the View type
     text/                     # renderText (state -> rows of runs), createTextView (rows -> DOM)
@@ -56,9 +61,11 @@ src/
   app/
     main.tsx, gameStore.ts, GameContext.ts, keyMap.ts, useKeyMap.ts, messages.ts
     display.ts, palette.ts    # display settings; role and god colours
+    savedGame.ts              # the one save, in localStorage
+  sim/                        # bot, simulate, cli: the balance harness
     components/<Name>/        # <Name>.tsx + <Name>.module.scss
     styles/                   # _tokens.scss, global.scss
-  test/                       # test helpers (playCommands, withLevel); not shipped
+  test/                       # test helpers (playCommands, withLevel, addCreature); not shipped
 spike/                        # throwaway CSS 3D measurement
 docs/                         # PLAN.md, IDEAS.md
 .github/workflows/ci.yml

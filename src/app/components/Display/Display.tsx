@@ -73,12 +73,6 @@ export const Display = ({ settings, onChange }: DisplayProps) => {
             choices={[['paper', 'The void (paper)'], ['dark', 'A branch (dark)']]}
             onChange={set('ground')}
           />
-          <Choice
-            label='Lookalikes'
-            value={String(settings.lookalikes)}
-            choices={[['0', 'None'], ['6', '6'], ['20', '20']]}
-            onChange={(value) => set('lookalikes')(Number(value))}
-          />
           <label className={styles.choice}>
             <input
               type='checkbox'

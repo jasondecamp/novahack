@@ -1,4 +1,4 @@
-import { getPlayer, isVisible, sightRadius, terrainAt } from '../../engine';
+import { getPlayer, isVisible, sightRadius } from '../../engine';
 import type { GameEvent, GameState } from '../../engine';
 import type { View } from '../view';
 import './css3d.css';
@@ -21,11 +21,6 @@ export type Css3dOptions = {
   invisible: boolean;
   /** Draw on a dark ground, as in a branch, instead of the void's paper. */
   dark: boolean;
-  /**
-   * How many lookalikes to stand around the player. They are not in the
-   * game: they exist to judge the marker, until phase 4 brings creatures.
-   */
-  decoys: number;
 };
 
 export type Css3dView = View & {
@@ -40,7 +35,6 @@ const defaults: Css3dOptions = {
   ring: '#55524c',
   invisible: false,
   dark: false,
-  decoys: 0,
 };
 
 /** How far the camera leans back from straight down, in degrees. */
@@ -97,7 +91,6 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
   stage.append(world);
   container.append(stage);
   const actors = new Map<number, HTMLElement>();
-  let decoys: HTMLElement[] = [];
 
   // How wide one character of the map's font is, as a share of its size.
   const measureAdvance = () => {
@@ -169,31 +162,6 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
     element.style.setProperty('-webkit-text-stroke-color', options.outline);
   };
 
-  // Lookalikes on the open tiles nearest the player, for judging the marker.
-  const placeDecoys = (state: GameState) => {
-    decoys.forEach((decoy) => decoy.remove());
-    decoys = [];
-    if (options.decoys <= 0) return;
-    const player = getPlayer(state);
-    const open: { x: number; y: number; distance: number }[] = [];
-    for (let y = 0; y < state.level.height; y += 1) {
-      for (let x = 0; x < state.level.width; x += 1) {
-        const distance = Math.max(Math.abs(x - player.x), Math.abs(y - player.y));
-        if (distance < 2 || !isVisible(state.level, x, y) || terrainAt(state.level, x, y) === 'wall') continue;
-        // A scatter that stays put from turn to turn.
-        if ((x * 7 + y * 13) % 5 === 0) open.push({ x, y, distance });
-      }
-    }
-    open.sort((a, b) => a.distance - b.distance || a.y - b.y || a.x - b.x);
-    decoys = open.slice(0, options.decoys).map(({ x, y }) => {
-      const decoy = makeActor();
-      decoy.textContent = glyphOf(state, player);
-      decoy.setAttribute('aria-hidden', 'true');
-      stand(decoy, x, y);
-      return decoy;
-    });
-  };
-
   const glyphOf = (state: GameState, actor: { id: number; glyph: string }) =>
     (actor.id === state.playerId ? options.glyph : undefined) ?? actor.glyph;
 
@@ -223,7 +191,6 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
     ring.style.height = `${size}px`;
     ring.style.color = options.ring;
     ring.style.transform = `translate3d(${(player.x + 0.5) * tileWidth - size / 2}px, ${(player.y + 0.5) * tileDepth - size / 2}px, 0.5px)`;
-    placeDecoys(state);
   };
 
   // The furthest out the view zooms: far enough to show the whole level even
@@ -247,7 +214,6 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
   const clear = () => {
     world.replaceChildren();
     actors.clear();
-    decoys = [];
     rows = { floor: [], top: [], face: [] };
     sides = [];
   };
@@ -321,7 +287,7 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
 
   const apply = (state: GameState, events: readonly GameEvent[]) => {
     current = state;
-    if (events.some((event) => event.type === 'descended')) {
+    if (events.some((event) => event.type === 'arrived')) {
       draw(state);
       return;
     }
@@ -355,7 +321,7 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
         writeSide(state, event.x + 1);
       });
     }
-    if (events.some((event) => event.type === 'moved' || event.type === 'sightChanged')) {
+    if (events.some((event) => event.type === 'moved' || event.type === 'died' || event.type === 'sightChanged')) {
       syncActors(state);
       aim(state);
     }

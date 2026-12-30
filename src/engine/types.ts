@@ -1,6 +1,6 @@
 import type { RngState } from './rng';
 
-export type Terrain = 'floor' | 'wall' | 'stairsDown';
+export type Terrain = 'floor' | 'wall' | 'stairsDown' | 'stairsUp';
 
 /**
  * One level of the dungeon. Each array is row by row, `width` tiles to a row.
@@ -20,6 +20,8 @@ export type Level = {
 
 export type Actor = {
   id: number;
+  /** `player`, or the name of a row in the creature table. */
+  kind: string;
   /** The character a view draws for this actor. */
   glyph: string;
   x: number;
@@ -28,32 +30,53 @@ export type Actor = {
   speed: number;
   /** The game time at which this actor may next act. */
   readyAt: number;
+  hp: number;
+  maxHp: number;
+  /** It has been hurt, which rouses a creature that was keeping still. */
+  provoked: boolean;
+};
+
+/** A level the player has left, kept as it was, with the creatures still on it. */
+export type Floor = {
+  level: Level;
+  actors: Actor[];
 };
 
 /**
  * The whole game, as plain data: it survives `JSON.stringify` and carries its
- * random streams with it, so saving, replaying, and syncing are one mechanism.
+ * random stream with it, so saving, replaying, and syncing are one mechanism.
  */
 export type GameState = {
   seed: number;
-  /** A level's layout has a stream of its own, made when the level is. */
-  streams: Record<'content' | 'play', RngState>;
+  /** The stream play draws from. A level's layout and contents each have one of their own, made when the level is. */
+  streams: { play: RngState };
   /** Game time elapsed. A normal action by a normal actor takes 100. */
   time: number;
   /** How far in the player is; the first level is 1. */
   depth: number;
+  /** The level the player is on. */
   level: Level;
+  /** Everyone on that level, the player included. */
   actors: Actor[];
+  /** The levels the player has left, by depth. Nothing on them moves until the player returns. */
+  floors: Record<number, Floor>;
   playerId: number;
+  nextActorId: number;
+  /** How many creatures the player has killed. */
+  kills: number;
+  /** Set when the run has ended, with the kind of creature that ended it. */
+  over?: { killedBy: string };
 };
 
 /** One step on the grid; -1, 0, or 1 on each axis. */
 export type Step = -1 | 0 | 1;
 
 export type Command =
+  /** Walk a step, or attack whoever stands there. */
   | { type: 'move'; dx: Step; dy: Step }
   | { type: 'dig'; dx: Step; dy: Step }
   | { type: 'descend' }
+  | { type: 'ascend' }
   | { type: 'wait' };
 
 export type GameEvent =
@@ -64,9 +87,25 @@ export type GameEvent =
   | { type: 'waited'; actorId: number }
   /** What the player can see has changed. */
   | { type: 'sightChanged' }
-  /** The player arrived on a new level, which replaces the old one. */
-  | { type: 'descended'; depth: number }
-  | { type: 'noStairs' };
+  /** One actor struck at another. `x`, `y` is where the defender stands. */
+  | {
+    type: 'attacked';
+    attackerId: number;
+    attackerKind: string;
+    defenderId: number;
+    defenderKind: string;
+    x: number;
+    y: number;
+    hit: boolean;
+    damage: number;
+  }
+  | { type: 'died'; actorId: number; kind: string; x: number; y: number }
+  /** The player arrived on another level, which replaces the one in view. */
+  | { type: 'arrived'; depth: number; from: 'above' | 'below' }
+  /** The player asked for stairs that are not underfoot. */
+  | { type: 'noStairs'; direction: 'up' | 'down' }
+  /** The player tried to leave the dungeon, which can't be done yet. */
+  | { type: 'noWayOut' };
 
 export type GameOptions = {
   /** Any 32-bit whole number. The same seed and commands always give the same game. */

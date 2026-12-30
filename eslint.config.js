@@ -94,6 +94,18 @@ export default defineConfig([
       'no-restricted-imports': ['error', renderImportRestriction],
     },
   },
+  // The balance harness runs in Node, on the engine alone.
+  {
+    files: ['src/sim/**/*.ts'],
+    languageOptions: {
+      globals: {
+        ...globals.node,
+      },
+    },
+    rules: {
+      'no-restricted-imports': ['error', renderImportRestriction],
+    },
+  },
   // Config files
   {
     files: ['**/*.config.{js,ts}'],

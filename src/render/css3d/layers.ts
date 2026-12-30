@@ -19,7 +19,8 @@ const glyphAt = (state: GameState, layer: Layer, x: number, y: number) => {
   const terrain = terrainAt(state.level, x, y);
   if (layer === 'floor') {
     if (terrain === 'wall') return ' ';
-    return terrain === 'stairsDown' ? '>' : '.';
+    if (terrain === 'stairsDown') return '>';
+    return terrain === 'stairsUp' ? '<' : '.';
   }
   if (terrain !== 'wall') return ' ';
   if (layer === 'top') return '#';

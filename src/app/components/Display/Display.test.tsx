@@ -22,10 +22,9 @@ describe('Display', () => {
     await user.selectOptions(screen.getByLabelText('Race'), 'Draconian (D)');
     await user.selectOptions(screen.getByLabelText('Role'), 'Breacher');
     await user.selectOptions(screen.getByLabelText('God'), 'Zenaris');
-    await user.selectOptions(screen.getByLabelText('Lookalikes'), '20');
     await user.click(screen.getByLabelText('Invisible'));
     expect(settings()).toEqual({
-      ...defaultDisplay, race: 'Draconian', role: 'Breacher', god: 'Zenaris', lookalikes: 20, invisible: true,
+      ...defaultDisplay, race: 'Draconian', role: 'Breacher', god: 'Zenaris', invisible: true,
     });
   });
 
