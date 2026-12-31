@@ -21,7 +21,7 @@ describe('createTextView', () => {
 
   it('keeps up with the game from its events alone', () => {
     const { state, container, view } = start();
-    giveItem(state, 'eraser');
+    giveItem(state, 'pickaxe');
     view.apply(state, step(state, { type: 'dig', dx: 1, dy: 0 }));
     view.apply(state, step(state, { type: 'move', dx: 1, dy: 0 }));
     view.apply(state, step(state, { type: 'move', dx: -1, dy: 1 }));

@@ -1,7 +1,6 @@
 import type { ChangeEvent, ReactNode } from 'react';
 import type { DisplaySettings } from '../../display';
-import { godNames, roleNames } from '../../palette';
-import { raceGlyphs, raceNames } from '../../races';
+import { godNames } from '../../palette';
 import styles from './Display.module.scss';
 
 type DisplayProps = {
@@ -49,18 +48,6 @@ export const Display = ({ settings, onChange }: DisplayProps) => {
       />
       {in3d && (
         <>
-          <Choice
-            label='Race'
-            value={settings.race}
-            choices={raceNames.map((name) => [name, `${name} (${raceGlyphs[name]})`] as const)}
-            onChange={set('race')}
-          />
-          <Choice
-            label='Role'
-            value={settings.role}
-            choices={roleNames.map((name) => [name, name] as const)}
-            onChange={set('role')}
-          />
           <Choice
             label='God'
             value={settings.god}

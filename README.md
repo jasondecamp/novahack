@@ -4,7 +4,7 @@
 
 An original roguelike for the browser, in the tradition of the classic terminal dungeon crawlers: procedurally generated levels, turn-based keyboard play, permadeath, unidentified items, and systems that interact in ways nobody planned. The map is ASCII, but the glyphs live in a 3D world and their typography carries meaning.
 
-So far you can walk generated levels in the 3D view or as plain text, fight the creatures on them, take the stairs down and back up to levels that stay as you left them, and die. The design, the settled decisions, and the open questions are in [`docs/PLAN.md`](docs/PLAN.md); ideas that aren't committed to are in [`docs/IDEAS.md`](docs/IDEAS.md).
+It can be won. Make a character (one of five races and, so far, three roles), go down eight levels, take the glyph from what guards it, and climb back out. The design, the settled decisions, and the open questions are in [`docs/PLAN.md`](docs/PLAN.md); ideas that aren't committed to are in [`docs/IDEAS.md`](docs/IDEAS.md).
 
 ## Running it
 

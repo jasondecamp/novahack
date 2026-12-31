@@ -1,0 +1,15 @@
+@use '../../styles/tokens';
+
+.confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: tokens.$space-s;
+  padding: tokens.$space-s tokens.$space-m;
+  border: 1px solid tokens.$color-ink;
+  border-radius: tokens.$radius;
+
+  p {
+    margin: 0;
+  }
+}

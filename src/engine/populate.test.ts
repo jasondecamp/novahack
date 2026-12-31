@@ -1,12 +1,12 @@
 // @vitest-environment node
 import { creatureKinds } from './creatures';
 import type { CreatureId } from './creatures';
-import { generateLevel } from './generate';
+import { races } from './character';
+import { generateLevel, lastDepth } from './generate';
 import { creatureCount, populateLevel } from './populate';
 
 const populate = (seed: number, depth: number) => {
-  const { level, startX, startY } = generateLevel(seed, depth);
-  return populateLevel(seed, depth, level, startX, startY, 100);
+  return populateLevel({ seed, depth, ...generateLevel(seed, depth), firstId: 100 });
 };
 
 describe('populateLevel', () => {
@@ -41,9 +41,21 @@ describe('populateLevel', () => {
     }
   });
 
-  it('gives every kind a letter of its own, none of them a capital', () => {
+  it('gives every kind a letter of its own, and keeps the letters of the races for the races', () => {
     const glyphs = Object.values(creatureKinds).map((kind) => kind.glyph);
     expect(new Set(glyphs).size).toBe(glyphs.length);
-    glyphs.forEach((glyph) => expect(glyph).toMatch(/^[a-z]$/));
+    const taken = Object.values(races).map((race) => race.glyph);
+    glyphs.forEach((glyph) => expect(taken).not.toContain(glyph));
+  });
+
+  it('stands the Atrament in the far room of the last level, and nowhere else', () => {
+    const made = generateLevel(3, lastDepth);
+    const last = populateLevel({ seed: 3, depth: lastDepth, ...made, firstId: 1 });
+    expect(last.filter((creature) => creature.kind === 'atrament')).toEqual([
+      expect.objectContaining({ x: made.farX, y: made.farY, glyph: '&' }),
+    ]);
+    for (let depth = 1; depth < lastDepth; depth += 1) {
+      expect(populate(3, depth).some((creature) => creature.kind === 'atrament')).toBe(false);
+    }
   });
 });

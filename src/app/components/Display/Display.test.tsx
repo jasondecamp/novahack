@@ -19,19 +19,17 @@ const setup = () => {
 describe('Display', () => {
   it('changes one setting at a time', async () => {
     const { user, settings } = setup();
-    await user.selectOptions(screen.getByLabelText('Race'), 'Draconian (D)');
-    await user.selectOptions(screen.getByLabelText('Role'), 'Breacher');
     await user.selectOptions(screen.getByLabelText('God'), 'Zenaris');
     await user.click(screen.getByLabelText('Invisible'));
     expect(settings()).toEqual({
-      ...defaultDisplay, race: 'Draconian', role: 'Breacher', god: 'Zenaris', invisible: true,
+      ...defaultDisplay, god: 'Zenaris', invisible: true,
     });
   });
 
   it('offers the stand-ins only in the 3D view', async () => {
     const { user } = setup();
     await user.selectOptions(screen.getByLabelText('View'), 'Plain text');
-    expect(screen.queryByLabelText('Role')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('God')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Colour vision')).toBeInTheDocument();
   });
 });

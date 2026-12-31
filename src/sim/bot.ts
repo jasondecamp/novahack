@@ -1,4 +1,4 @@
-import { getPlayer, isSeen, isVisible, itemKinds, itemLetters, playerKind, terrainAt } from '../engine';
+import { getPlayer, holdsGlyph, isSeen, isVisible, itemKinds, itemLetters, skillIds, terrainAt } from '../engine';
 import type { CarriedItem, Command, GameState, ItemId, Step } from '../engine';
 
 const steps: readonly Step[] = [-1, 0, 1];
@@ -50,8 +50,9 @@ const firstStepTo = (state: GameState, wanted: (x: number, y: number) => boolean
  * and plays plainly. It fights whatever it can see, picks up what it finds,
  * uses the better weapon and armour, drinks and reads to find out what
  * things are, takes the stairs down when it knows where they are, and
- * explores when it doesn't. It never retreats, rests, digs, or climbs back
- * up, so it marks a floor for how a run goes, not a ceiling.
+ * explores when it doesn't. Once it has the glyph it makes for the stairs up
+ * instead. It never retreats, rests, or digs, so it marks a floor for how a
+ * run goes, not a ceiling.
  *
  * It remembers two things between turns. One is which of its hands and back
  * turned out to be holding something cursed, so that it stops trying to
@@ -63,6 +64,8 @@ export const createBot = () => {
   const stuck = new Set<'weapon' | 'armour'>();
   let tried: { slot: 'weapon' | 'armour'; item: number } | undefined;
   let lastSeen: { x: number; y: number; depth: number } | undefined;
+  // The advances it has asked for, so that one that was refused isn't asked for again at that rank.
+  const triedSkills = new Set<string>();
 
   return (state: GameState): Command => {
     const { level, lore } = state;
@@ -71,6 +74,19 @@ export const createBot = () => {
     // If the last swap didn't take, whatever is in that slot is cursed.
     if (tried != null && state.equipped[tried.slot] !== tried.item) stuck.add(tried.slot);
     tried = undefined;
+
+    // It grows however it can, as soon as it can: growing takes no turn.
+    const snapshotSkills = state.growth;
+    if (snapshotSkills.attributePoints > 0 && snapshotSkills.attributes.strength < 18) {
+      return { type: 'raise', attribute: 'strength' };
+    }
+    const ready = snapshotSkills.skillPoints > 0
+      ? skillIds.find((id) => !triedSkills.has(`${id}:${snapshotSkills.skills[id]}`))
+      : undefined;
+    if (ready != null) {
+      triedSkills.add(`${ready}:${snapshotSkills.skills[ready]}`);
+      return { type: 'advance', skill: ready };
+    }
 
     const adjacent = state.actors.find((actor) =>
       actor !== player && Math.max(Math.abs(actor.x - player.x), Math.abs(actor.y - player.y)) === 1);
@@ -119,7 +135,8 @@ export const createBot = () => {
         return kind.class === 'armour' ? kind.evasion + item.tier : -Infinity;
       };
       const inUse = state.inventory.find((item) => item.id === state.equipped[slot]);
-      const bare = slot === 'weapon' ? (playerKind.damage[0] + playerKind.damage[1]) / 2 : 0;
+      // Bare hands do about this much, until skill in them says otherwise.
+      const bare = slot === 'weapon' ? 2.5 + state.growth.skills.bareHands * 1.5 : 0;
       let best: CarriedItem | undefined;
       state.inventory.forEach((item) => {
         if (itemKinds[item.kind].class === slot && (best == null || worth(item) > worth(best))) best = item;
@@ -133,7 +150,7 @@ export const createBot = () => {
     // Reading is how pages are learned. A known page of contents is always
     // worth reading; the rest of the known ones are kept.
     const page = state.inventory.find((item) =>
-      itemKinds[item.kind].class === 'page' && (!known(item.kind) || item.kind === 'pageOfContents'));
+      itemKinds[item.kind].class === 'page' && (!known(item.kind) || item.kind === 'pageOfMapping'));
     if (page != null) return { type: 'read', item: page.id };
 
     if (state.inventory.length < itemLetters.length) {
@@ -142,9 +159,11 @@ export const createBot = () => {
       if (toItem != null) return { type: 'move', ...toItem };
     }
 
-    if (terrainAt(level, player.x, player.y) === 'stairsDown') return { type: 'descend' };
+    // With the glyph in hand the way is up and out; without it, down.
+    const stairs = holdsGlyph(state) ? 'stairsUp' : 'stairsDown';
+    if (terrainAt(level, player.x, player.y) === stairs) return { type: stairs === 'stairsUp' ? 'ascend' : 'descend' };
 
-    const toStairs = firstStepTo(state, (x, y) => terrainAt(level, x, y) === 'stairsDown');
+    const toStairs = firstStepTo(state, (x, y) => terrainAt(level, x, y) === stairs);
     if (toStairs != null) return { type: 'move', ...toStairs };
 
     // The edge of what is known: seen ground beside ground never seen.

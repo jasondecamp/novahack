@@ -2,11 +2,31 @@
 
 .gameOver {
   display: flex;
-  align-items: center;
-  gap: tokens.$space-m;
+  flex-direction: column;
+  gap: tokens.$space-s;
 }
 
 .epitaph {
   margin: 0;
   font-family: tokens.$font-map;
+}
+
+.actions {
+  display: flex;
+  gap: tokens.$space-s;
+}
+
+.warning {
+  display: flex;
+  flex-direction: column;
+  gap: tokens.$space-s;
+  max-width: 640px;
+  padding: tokens.$space-m;
+  border: 1px solid tokens.$color-ink;
+  border-radius: tokens.$radius;
+  font-size: tokens.$font-size-s;
+
+  p {
+    margin: 0;
+  }
 }

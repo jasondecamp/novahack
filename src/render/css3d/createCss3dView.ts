@@ -6,11 +6,6 @@ import { layerRuns, sideRuns } from './layers';
 import type { Layer, LayerRun } from './layers';
 
 export type Css3dOptions = {
-  /**
-   * The letter the player wears: their race's. Until races exist in the
-   * game this stands in for the one the engine gives.
-   */
-  glyph?: string;
   /** The colour of the player's letter: their role's first colour. */
   fill: string;
   /** The colour of the player's outline: their role's second colour. */
@@ -226,8 +221,6 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
     stand(grave, x, y, graveForward, (inkOffset('.', 400) - inkOffset('†', 700)) * glyphSize);
   };
 
-  const glyphOf = (state: GameState, actor: { id: number; glyph: string }) =>
-    (actor.id === state.playerId ? options.glyph : undefined) ?? actor.glyph;
 
   const syncActors = (state: GameState) => {
     const seen = new Set<number>();
@@ -245,18 +238,18 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
         stylePlayer(element, over);
         stand(element, actor.x, actor.y);
         if (!over) {
-          element.textContent = glyphOf(state, actor);
+          element.textContent = actor.glyph;
         } else if (element.querySelector('.nh-dying') == null) {
           // The letter goes inside a wrapper that can spin and shrink
           // without disturbing how it stands on its tile.
           const dying = document.createElement('span');
           dying.className = 'nh-dying';
-          dying.textContent = glyphOf(state, actor);
+          dying.textContent = actor.glyph;
           element.replaceChildren(dying);
           markDeath(actor.x, actor.y);
         }
       } else {
-        element.textContent = glyphOf(state, actor);
+        element.textContent = actor.glyph;
         if (over && !element.classList.contains('nh-faint')) {
           // One the player could see fades with the level; one they couldn't is written in with it.
           element.style.animationName = isVisible(state.level, actor.x, actor.y) ? 'none' : '';
@@ -380,7 +373,12 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
     for (let y = 0; y < height; y += 1) write(state, y);
     for (let boundary = 1; boundary < width; boundary += 1) writeSide(state, boundary);
     syncActors(state);
+    // A level drawn afresh appears already in place around the player. Left
+    // to glide, it would slide in from wherever the last level stood.
+    world.style.transitionDuration = '0s';
     aim(state);
+    void world.offsetWidth;
+    world.style.transitionDuration = '';
   };
 
   const apply = (state: GameState, events: readonly GameEvent[]) => {

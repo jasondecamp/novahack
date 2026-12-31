@@ -22,6 +22,7 @@ const share = (count: number) => `${count} (${Math.round((100 * count) / summary
 
 console.log(`${summary.games} games from seed ${options.firstSeed}, to level ${options.goalDepth}, in ${seconds.toFixed(1)}s`);
 console.log(`  died          ${share(summary.died)}`);
+console.log(`  won           ${share(summary.won)}`);
 console.log(`  reached goal  ${share(summary.reachedGoal)}`);
 console.log(`  ran out       ${share(summary.ranOut)}`);
 console.log(`  median depth  ${summary.medianDepth}`);

@@ -12,7 +12,7 @@ const article = (name: string) => `${/^[aeiou]/i.test(name) ? 'an' : 'a'} ${name
 
 const terrainNotes: Record<Terrain, [title: string, note: string]> = {
   floor: ['Floor', 'Bare floor.'],
-  wall: ['Wall', 'A wall. With the right tool it could be rubbed out.'],
+  wall: ['Wall', 'A wall. With the right tool it could be broken.'],
   stairsDown: ['Stairs down', 'Stairs leading further in.'],
   stairsUp: ['Stairs up', 'Stairs leading back the way you came.'],
 };
@@ -27,8 +27,9 @@ const itemLines = (state: GameState, item: Item): string[] => {
   } else if (kind.class === 'armour') {
     lines.push(kind.description);
     lines.push(`Armour of ${tierName(item.tier)} quality. It turns aside about ${Math.max(0, kind.evasion + item.tier) * 5} blows in a hundred.`);
-  } else if (kind.class === 'tool') {
+  } else if (kind.class !== 'ink' && kind.class !== 'page') {
     lines.push(kind.description);
+    if (kind.class === 'glyph') return lines;
   } else if (state.lore.known[item.kind] === true) {
     lines.push(kind.description);
   } else {
@@ -73,6 +74,8 @@ export const inspectTile = (state: GameState, x: number, y: number): Inspection 
     const kind = creatureKind(actor.kind);
     title = capital(kind?.name ?? 'something');
     lines.push(kind?.description ?? 'You are not sure what it is.');
+    if (actor.form != null) lines.push(`It has taken the shape of a ${creatureKind(actor.form)?.name ?? 'something else'}.`);
+    if (!actor.aware) lines.push('It has not noticed you.');
     const share = actor.hp / actor.maxHp;
     lines.push(share >= 1 ? 'It is unhurt.' : share > 0.5 ? 'It is hurt.' : 'It is badly hurt.');
   }

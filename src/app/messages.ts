@@ -1,4 +1,4 @@
-import { creatureKind, describeItem, itemKinds } from '../engine';
+import { creatureKind, describeItem, itemKinds, rankNames, skills } from '../engine';
 import type { GameEvent, GameState } from '../engine';
 
 const nameOf = (kind: string) => creatureKind(kind)?.name ?? 'something';
@@ -16,9 +16,9 @@ export const describeEvent = (event: GameEvent, state: GameState): string | unde
     case 'blocked':
       return 'Something solid is in the way.';
     case 'terrainChanged':
-      return 'The wall is rubbed out.';
+      return 'The wall crumbles.';
     case 'resisted':
-      return 'This wall will not be rubbed out.';
+      return 'This wall will not break.';
     case 'attacked':
       if (event.attackerId === playerId) {
         return event.hit
@@ -30,6 +30,26 @@ export const describeEvent = (event: GameEvent, state: GameState): string | unde
         : `The ${nameOf(event.attackerKind)} misses you.`;
     case 'died':
       return event.actorId === playerId ? 'You die.' : `The ${nameOf(event.kind)} is no more.`;
+    case 'ambushed':
+      return 'It never saw you coming.';
+    case 'blasted':
+      return 'The charge bursts.';
+    case 'gainedLevel':
+      return `You feel more experienced. You are level ${event.level}.`;
+    case 'skillReady':
+      return `You have used ${skills[event.skill].toLowerCase()} enough to advance it.`;
+    case 'skillAdvanced':
+      return `You are now ${rankNames[event.rank] ?? 'better'} with ${skills[event.skill].toLowerCase()}.`;
+    case 'attributeGrew':
+      return event.chosen
+        ? `Your ${event.attribute} is now ${event.to}.`
+        : `Your ${event.attribute} has grown with use, to ${event.to}.`;
+    case 'shifted':
+      return `The ${nameOf(event.kind)} pours itself into the shape of a ${nameOf(event.form)}.`;
+    case 'glyphTaken':
+      return 'The glyph is warm in your hand. Everything in the dark turns toward you.';
+    case 'escaped':
+      return 'You climb out into the light, the glyph still in your hand.';
     case 'arrived':
       return event.from === 'above' ? `You go down to level ${event.depth}.` : `You climb back to level ${event.depth}.`;
     case 'noStairs':
@@ -40,7 +60,7 @@ export const describeEvent = (event: GameEvent, state: GameState): string | unde
       const picked = `You pick up the ${describeItem(event.item, lore)} (${event.letter}).`;
       // A tool is no use to someone who doesn't know how it is used.
       return itemKinds[event.item.kind].class === 'tool'
-        ? `${picked} Hold Shift and a direction to rub out a wall with it.`
+        ? `${picked} Hold Shift and a direction to break a wall with it.`
         : picked;
     }
     case 'dropped':
@@ -69,12 +89,12 @@ export const describeEvent = (event: GameEvent, state: GameState): string | unde
           return event.amount > 0 ? 'The world slows down around you.' : 'You feel yourself dragging.';
         case 'vigour':
           return event.amount > 0 ? 'You feel more substantial.' : 'You feel thinner.';
-        case 'contents':
+        case 'mapping':
           return event.amount > 0 ? 'The level lays itself out before you.' : 'You forget where you have been.';
-        case 'errata':
+        case 'unbinding':
           return event.amount > 0 ? 'Something you carry has been corrected.' : `You read the page. ${nothingHappens}`;
-        case 'pageBreak':
-          return 'The page ends here.';
+        case 'passage':
+          return 'The page crumbles as you read it.';
         default:
           return 'This page is blank.';
       }
@@ -85,7 +105,11 @@ export const describeEvent = (event: GameEvent, state: GameState): string | unde
         case 'handsFull':
           return 'You can carry no more.';
         case 'noTool':
-          return 'You have nothing to rub it out with.';
+          return 'You have nothing to break it with.';
+        case 'notReady':
+          return 'You have not used that enough to advance it.';
+        case 'noPoints':
+          return 'You have no points to spend.';
         case 'notWorn':
           return 'You are not using that.';
         default:

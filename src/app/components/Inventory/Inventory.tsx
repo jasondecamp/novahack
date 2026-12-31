@@ -18,7 +18,7 @@ type InventoryProps = {
  * be done with it: the same actions the verb keys give.
  */
 export const Inventory = ({ onVerb }: InventoryProps) => {
-  const { inventory, killedBy } = useGameSnapshot();
+  const { inventory, ending } = useGameSnapshot();
   const [chosen, setChosen] = useState<number | null>(null);
 
   return (
@@ -40,7 +40,7 @@ export const Inventory = ({ onVerb }: InventoryProps) => {
             {chosen === item.id && (
               <span className={styles.actions}>
                 {itemVerbs
-                  .filter((verb) => verbApplies(verb, item) && (killedBy == null || verb === 'inspect'))
+                  .filter((verb) => verbApplies(verb, item) && (ending == null || verb === 'inspect'))
                   .map((verb) => (
                     <button
                       key={verb}

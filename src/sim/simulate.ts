@@ -1,19 +1,21 @@
-import { createGame, creatureKind, step } from '../engine';
-import type { Command, GameState } from '../engine';
+import { createGame, creatureKind, holdsGlyph, step } from '../engine';
+import type { Character, Command, GameState } from '../engine';
 import { createBot } from './bot';
 
 export type RunOptions = {
   seed: number;
-  /** The run stops, alive, on reaching this level. */
+  /** The run stops, alive, on reaching this level. Past the last level, it plays to the end. */
   goalDepth: number;
+  /** Who plays. A human Vanguard, if nobody is named. */
+  character?: Character;
   /** The run stops, alive, after this many commands, in case the player gets stuck. */
   maxCommands: number;
 };
 
 export type RunResult = {
   seed: number;
-  /** How the run ended: dead, at the goal, or out of commands. */
-  outcome: 'died' | 'reachedGoal' | 'ranOut';
+  /** How the run ended: dead, out with the glyph, at the goal, or out of commands. */
+  outcome: 'died' | 'won' | 'reachedGoal' | 'ranOut';
   /** The deepest level reached. */
   depth: number;
   commands: number;
@@ -25,19 +27,21 @@ export type RunResult = {
 
 /** Plays one game to its end with a scripted player. */
 export const runGame = (
-  { seed, goalDepth, maxCommands }: RunOptions,
+  { seed, goalDepth, maxCommands, character }: RunOptions,
   choose: (state: GameState) => Command = createBot(),
 ): RunResult => {
-  const state = createGame({ seed });
+  const state = createGame({ seed, character });
   let commands = 0;
   let deepest = state.depth;
-  while (state.over == null && state.depth < goalDepth && commands < maxCommands) {
+  // Once the glyph is taken the run is played to its end, whatever the goal was.
+  while (state.over == null && (state.depth < goalDepth || holdsGlyph(state)) && commands < maxCommands) {
     step(state, choose(state));
     commands += 1;
     deepest = Math.max(deepest, state.depth);
   }
+  const killedBy = state.over?.outcome === 'died' ? state.over.killedBy : undefined;
   let outcome: RunResult['outcome'] = 'ranOut';
-  if (state.over != null) outcome = 'died';
+  if (state.over != null) outcome = state.over.outcome === 'won' ? 'won' : 'died';
   else if (state.depth >= goalDepth) outcome = 'reachedGoal';
   return {
     seed,
@@ -46,13 +50,14 @@ export const runGame = (
     commands,
     time: state.time,
     kills: state.kills,
-    killedBy: state.over?.killedBy,
+    killedBy,
   };
 };
 
 export type Summary = {
   games: number;
   died: number;
+  won: number;
   reachedGoal: number;
   ranOut: number;
   /** The middle run's deepest level. */
@@ -78,6 +83,7 @@ export const summarise = (results: readonly RunResult[]): Summary => {
   return {
     games: results.length,
     died: count('died'),
+    won: count('won'),
     reachedGoal: count('reachedGoal'),
     ranOut: count('ranOut'),
     medianDepth: depths[Math.floor(depths.length / 2)] ?? 0,

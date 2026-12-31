@@ -1,4 +1,4 @@
-import { createGame, getPlayer, step } from '../../engine';
+import { createGame, defaultCharacter, getPlayer, step } from '../../engine';
 import type { GameState } from '../../engine';
 import { addCreature, giveItem, placeItem, testRoom, withLevel } from '../../test/withLevel';
 import { createCss3dView } from './createCss3dView';
@@ -65,22 +65,23 @@ describe('createCss3dView', () => {
     expect(sideText(state, 7).trim()).toBe('');
   });
 
-  it('wears the letter of the race it is told, and leaves creatures their own', () => {
-    const { state, container, view } = start(5, 6);
-    addCreature(state, 'orphan', 7, 6);
-    view.setOptions({ glyph: 'D' });
+  it('wears the letter of the race of the player, and leaves creatures their own', () => {
+    const state = withLevel(createGame({ seed: 1, character: { ...defaultCharacter, race: 'draconian' } }), testRoom, 5, 6);
+    addCreature(state, 'hollowRat', 7, 6);
+    const container = document.createElement('div');
+    createCss3dView(container).draw(state);
     expect(container.querySelector('.nh-player')).toHaveTextContent('D');
-    expect(container.querySelector('.nh-actor:not(.nh-player)')).toHaveTextContent('o');
+    expect(container.querySelector('.nh-actor:not(.nh-player)')).toHaveTextContent('r');
   });
 
   it('stands creatures in sight in the world, moves them, and takes away the dead', () => {
     const { state, container, view } = start(5, 6);
-    const orphan = addCreature(state, 'orphan', 9, 6);
-    addCreature(state, 'widow', 18, 5);
+    const orphan = addCreature(state, 'hollowRat', 9, 6);
+    addCreature(state, 'hollowWolf', 18, 5);
     view.draw(state);
     const creatures = () => [...container.querySelectorAll<HTMLElement>('.nh-actor:not(.nh-player)')];
     // The widow is walled in, out of sight.
-    expect(creatures().map((creature) => creature.textContent)).toEqual(['o']);
+    expect(creatures().map((creature) => creature.textContent)).toEqual(['r']);
 
     const before = creatures()[0]?.style.transform;
     let events = step(state, { type: 'wait' });
@@ -113,7 +114,7 @@ describe('createCss3dView', () => {
 
   it('keeps up with the game from its events alone', () => {
     const { state, container, view } = start();
-    giveItem(state, 'eraser');
+    giveItem(state, 'pickaxe');
     const before = container.querySelector<HTMLElement>('.nh-player')?.style.transform;
     view.apply(state, step(state, { type: 'dig', dx: 1, dy: 0 }));
     view.apply(state, step(state, { type: 'move', dx: 1, dy: 0 }));
@@ -126,7 +127,7 @@ describe('createCss3dView', () => {
   it('lays things on the floor, and redraws the whole level when it is revealed at once', () => {
     const { state, container, view } = start(2, 1);
     placeItem(state, 'inkOfMending', 3, 1);
-    const page = giveItem(state, 'pageOfContents');
+    const page = giveItem(state, 'pageOfMapping');
     view.draw(state);
     expect(layerText(state, 'floor', 1).startsWith(' ..!')).toBe(true);
     view.apply(state, step(state, { type: 'move', dx: 1, dy: 0 }));
@@ -244,6 +245,17 @@ describe('createCss3dView', () => {
     expect(panOf(container)).toBe(onPlayer);
   });
 
+  it('draws a new level in place around the player, and leaves the glide on for the moves that follow', () => {
+    const { state, container, view } = start(17, 6);
+    const world = container.querySelector<HTMLElement>('.nh-world');
+    const before = panOf(container);
+    view.apply(state, step(state, { type: 'descend' }));
+    expect(container.querySelector('.nh-world')).toBe(world);
+    expect(panOf(container)).not.toBe(before);
+    // The glide is switched off only while the level is drawn.
+    expect(world?.style.transitionDuration).toBe('');
+  });
+
   it('keeps its zoom from one level to the next', () => {
     const { state, container, view } = start(17, 6);
     view.zoomBy(-2);
@@ -254,8 +266,8 @@ describe('createCss3dView', () => {
   it('shows death: the player spun away, a dagger left in their place, and the level laid bare and faint', () => {
     const { state, container, view } = start(1, 1);
     // A creature the player never saw, walled in, and the one that does the killing.
-    addCreature(state, 'widow', 17, 5);
-    addCreature(state, 'erasure', 2, 1);
+    addCreature(state, 'hollowWolf', 17, 5);
+    addCreature(state, 'spectre', 2, 1);
     getPlayer(state).hp = 1;
     view.draw(state);
     const standing = container.querySelector<HTMLElement>('.nh-player');
@@ -294,7 +306,7 @@ describe('createCss3dView', () => {
     expect(container.querySelectorAll('.nh-floor .nh-lit')).toHaveLength(1);
     expect(container.querySelectorAll('.nh-top .nh-lit')).toHaveLength(0);
     const others = [...container.querySelectorAll('.nh-actor:not(.nh-player)')];
-    expect(others.map((other) => other.textContent).sort()).toEqual(['e', 'w']);
+    expect(others.map((other) => other.textContent).sort()).toEqual(['d', 's']);
     expect(container.querySelectorAll('.nh-grave')).toHaveLength(1);
 
     // Drawn again afterwards, it shows the end without replaying it.
@@ -318,7 +330,7 @@ describe('createCss3dView', () => {
     const { state, container, view } = start(1, 1);
     view.setOptions({ invisible: true });
     expect(container.querySelector<HTMLElement>('.nh-player')?.hidden).toBe(true);
-    state.over = { killedBy: 'typo' };
+    state.over = { outcome: 'died', killedBy: 'voidbug' };
     view.draw(state);
     expect(container.querySelector<HTMLElement>('.nh-player')?.hidden).toBe(false);
   });

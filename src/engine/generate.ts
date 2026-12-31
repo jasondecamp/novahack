@@ -9,6 +9,9 @@ export type GeneratedLevel = {
   /** Where the stairs up are, which is where someone arriving from above stands. */
   startX: number;
   startY: number;
+  /** A tile in the room furthest from them: the stairs down, where there are any. */
+  farX: number;
+  farY: number;
 };
 
 const smallest = { width: 80, height: 20 };
@@ -38,6 +41,9 @@ const centre = (room: Room) => ({
  * room and stairs down in the room furthest along. Its layout follows from the seed and the depth alone, so it
  * is the same level whoever plays it and however they got there.
  */
+/** The level the glyph lies on. There is nothing below it yet. */
+export const lastDepth = 8;
+
 export const generateLevel = (seed: number, depth: number): GeneratedLevel => {
   const rng = createStream(seed, `layout:${depth}`);
   const { width, height } = levelSize(depth);
@@ -82,8 +88,11 @@ export const generateLevel = (seed: number, depth: number): GeneratedLevel => {
     stairsX = randomInt(rng, last.left, last.left + last.width);
     stairsY = randomInt(rng, last.top, last.top + last.height);
   }
-  if (terrainAt(level, stairsX, stairsY) === 'floor') setTerrain(level, stairsX, stairsY, 'stairsDown');
+  // The last level has no way further down: its far room is the guardian's.
+  if (depth !== lastDepth && terrainAt(level, stairsX, stairsY) === 'floor') {
+    setTerrain(level, stairsX, stairsY, 'stairsDown');
+  }
   setTerrain(level, start.x, start.y, 'stairsUp');
 
-  return { level, startX: start.x, startY: start.y };
+  return { level, startX: start.x, startY: start.y, farX: stairsX, farY: stairsY };
 };

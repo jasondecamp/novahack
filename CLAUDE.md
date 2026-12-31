@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project overview
 
-NovaHack (a working title) is Jason DeCamp's original browser roguelike: ASCII glyphs placed in a 3D world, with typography that carries game state. It is inspired by the classic terminal roguelikes but is not a port or recreation of any of them; all content is original. The design, every settled decision, the open questions, and phase status live in [`docs/PLAN.md`](docs/PLAN.md); read it before starting work, and update it when a decision changes. Uncommitted ideas live in [`docs/IDEAS.md`](docs/IDEAS.md).
+NovaHack (a working title) is Jason DeCamp's original browser roguelike: ASCII glyphs placed in a 3D world, with typography that carries game state. It is inspired by the classic terminal roguelikes but is not a port or recreation of any of them; all content is original. The design, every settled decision, the open questions, and phase status live in [`docs/PLAN.md`](docs/PLAN.md); read it before starting work, and update it when a decision changes. Uncommitted ideas live in [`docs/IDEAS.md`](docs/IDEAS.md), and the plan for making the artwork in [`docs/PORTRAITS.md`](docs/PORTRAITS.md).
 
 Conventions are ported from Jason's react-pong (which took them from react-snow, fourfightingfoxes, and moved-react), so style and organization stay consistent across projects. NovaHack is an app, not a package: Vite builds it, and nothing is published.
 
@@ -39,13 +39,14 @@ These are settled, and `eslint.config.js` enforces the first three:
   - `generate.ts` builds a level of rooms and corridors. Every open tile is reachable from the start, and there is one flight of stairs.
   - `sight.ts` is symmetric shadowcasting: between two open tiles, each sees the other or neither does. A level records what is `visible` now and what has been `seen`.
   - Every action costs game time, scaled by the actor's speed. An action that does nothing costs none. After the player acts, `step` gives every other actor the turns that fall before the player's next one.
+  - `character.ts` is who the player can be, as data: races, roles, attributes, traits, and skills, with the sums that turn them into numbers. `state.character` is who they chose to be and `state.growth` what they have become.
   - `creatures.ts` is the bestiary, as data: the engine has no code for any one creature. `populate.ts` fills a new level from the seed and depth alone.
   - The player's level is `state.level` and `state.actors`; levels they have left are kept in `state.floors`, frozen until they return.
   - `items.ts` is the table of things, as data, with the names the player knows them by; `stock.ts` lays them on a new level and deals each run's looks to its inks and pages. A thing is on `state.items`, in `state.inventory`, or on a kept floor, never in two places.
   - `save.ts` turns the whole game into text and back. Bump `saveVersion` whenever the shape of the state changes.
   - Terrain can change. A level marks the tiles a rule has made indestructible (`fixed`): its boundary and its stairs.
 - **`src/render/`** holds the views. `view.ts` is the interface every one implements: `draw(state)`, `apply(state, events)`, `setCursor(at)`, `destroy()`. `text/` is the plain 2D text view, which shows what the player sees and, marked apart, what they remember. It may import the engine; it never imports React or the shell.
-- **`src/app/`** is the React shell. `gameStore.ts` owns one game: `dispatch` steps the engine, passes the events to the attached views, and publishes a snapshot (time and messages) that components read with `useSyncExternalStore`. `keyMap.ts` holds the commands a key can be bound to (among them the item verbs, which wait to be told which item: `itemVerbs.ts`, whose `Pending` type is every command that takes more than one key), the default and vi-keys presets, and rebinding; `useKeyMap.ts` remembers the player's bindings in `localStorage`. The engine never sees a key.
+- **`src/app/`** is the React shell. `gameStore.ts` owns one game: `dispatch` steps the engine, passes the events to the attached views, and publishes a snapshot that components read with `useSyncExternalStore`. It also keeps the game as it stood on arriving at the level, which is what cheat mode goes back to. `App` shows character creation until there is a game. `keyMap.ts` holds the commands a key can be bound to (among them the item verbs, which wait to be told which item: `itemVerbs.ts`, whose `Pending` type is every command that takes more than one key), the default and vi-keys presets, and rebinding; `useKeyMap.ts` remembers the player's bindings in `localStorage`. The engine never sees a key.
   - `css3d/` is the 3D view, built from **planes of text**: the floor is one element, the wall tops another, each row's south-facing wall faces a strip, the side faces a strip to each line between columns, and only actors are elements of their own. After a step the view checks only the rows and strips within sight of the player. Never give each tile its own transformed element; the phase 1 spike showed that does not scale (docs/PLAN.md). It ships one plain stylesheet, `css3d.css`, with classes prefixed `nh-` and its colours as `--nh-*` custom properties on the stage. The view's inline styles are sizes, transforms, and the player's two colours. The level is laid out once, at one glyph size; zooming and following the player change only the world's transform, so both animate without a rebuild.
 - **`src/sim/`** is the balance harness: `bot.ts` is a scripted player that knows only what a player would, and `simulate.ts` plays it over many seeds. It imports the engine alone and runs in Node.
 - **`spike/`** is phase 1's throwaway CSS 3D measurement. It is not part of the game and goes when phase 3 has a real renderer.
@@ -55,7 +56,7 @@ These are settled, and `eslint.config.js` enforces the first three:
 
 ```
 src/
-  engine/                     # rng, types, level, generate, populate, creatures, items, stock, sight, game, save
+  engine/                     # rng, types, level, generate, populate, character, creatures, items, stock, sight, game, save
   render/
     view.ts                   # the View type
     text/                     # renderText (state -> rows of runs), createTextView (rows -> DOM)
@@ -65,6 +66,7 @@ src/
     display.ts, palette.ts    # display settings; role and god colours
     inspect.ts                # what the player learns on looking closely at a thing or a tile
     savedGame.ts              # the one save, in localStorage
+    records.ts                # how past runs ended, in localStorage; players' data never goes in the repository
   sim/                        # bot, simulate, cli: the balance harness
     components/<Name>/        # <Name>.tsx + <Name>.module.scss
     styles/                   # _tokens.scss, global.scss

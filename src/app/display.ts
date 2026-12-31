@@ -1,15 +1,12 @@
-import type { GodName, RoleName } from './palette';
-import type { RaceName } from './races';
+import type { GodName } from './palette';
 
 /**
- * How the map is shown. Race, role, god, and invisibility stand in for
- * things the game doesn't have yet, so the player's marker and its colours
- * can be judged before it does.
+ * How the map is shown. The god and invisibility stand in for things the
+ * game doesn't have yet, so the player's ring and its colours can be judged
+ * before it does.
  */
 export type DisplaySettings = {
   renderer: '3d' | 'text';
-  race: RaceName;
-  role: RoleName;
   god: GodName;
   invisible: boolean;
   ground: 'paper' | 'dark';
@@ -18,8 +15,6 @@ export type DisplaySettings = {
 
 export const defaultDisplay: DisplaySettings = {
   renderer: '3d',
-  race: 'Human',
-  role: 'Vanguard',
   god: 'No god',
   invisible: false,
   ground: 'paper',

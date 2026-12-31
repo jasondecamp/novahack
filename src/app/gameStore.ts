@@ -1,5 +1,10 @@
-import { createGame, describeItem, getPlayer, itemKinds, itemLetters, step } from '../engine';
-import type { Command, GameEvent, GameOptions, GameState, ItemClass } from '../engine';
+import {
+  abandonRun, createGame, creatureKind, describeItem, experienceToGo, fighting, getPlayer, holdsGlyph, itemKinds, itemLetters,
+  loadGame, markCheated, rankNames, roles, saveGame, skillIds, step, trainingFor,
+} from '../engine';
+import type {
+  AttributeName, Attributes, Character, Command, GameEvent, GameOptions, GameState, ItemClass, SkillId, TraitId,
+} from '../engine';
 import type { View } from '../render/view';
 import { seenHere } from './inspect';
 import { describeEvent } from './messages';
@@ -15,20 +20,48 @@ export type CarriedEntry = {
   slot: 'weapon' | 'armour' | undefined;
 };
 
+/** A skill, as the character sheet shows it. */
+export type SkillEntry = {
+  id: SkillId;
+  rank: string;
+  /** The rank the player's role stops at. */
+  cap: string;
+  /** How far toward being ready to advance, from 0 to 1; 1 at the cap. */
+  progress: number;
+  /** Used enough, below the cap, and a point is there to spend. */
+  canAdvance: boolean;
+};
+
+/** How a run ended, once it has. */
+export type Ending = NonNullable<GameState['over']>;
+
 /** The slow-changing part of the game that React renders. */
 export type GameSnapshot = {
   seed: number;
   time: number;
   depth: number;
+  deepest: number;
   hp: number;
   maxHp: number;
   kills: number;
+  character: Character;
+  level: number;
+  /** Experience gained toward the next level, and how much that level takes. */
+  experience: { have: number; need: number };
+  attributes: Attributes;
+  attributePoints: number;
+  skillPoints: number;
+  skills: readonly SkillEntry[];
+  traits: readonly TraitId[];
+  /** The least and most damage of the player's blows as they stand. */
+  damage: readonly [number, number];
   /** What the player carries, in the order of its letters. */
   inventory: readonly CarriedEntry[];
   /** The passing states the player is in. */
   states: readonly string[];
-  /** What ended the run, once it has ended. */
-  killedBy: string | undefined;
+  holdsGlyph: boolean;
+  cheated: boolean;
+  ending: Ending | undefined;
   /** The most recent messages, oldest first. */
   messages: readonly string[];
 };
@@ -43,6 +76,14 @@ export type GameStore = {
   attachView: (view: View) => () => void;
   /** The game itself, to be saved. Views and components read the snapshot instead. */
   getState: () => GameState;
+  /**
+   * Cheat mode: the game as it stood when the player arrived on the level
+   * they died on, marked for good as having cheated. Nothing if there is
+   * nothing to go back to.
+   */
+  restartLevel: () => GameState | undefined;
+  /** Ends the run at the player's wish, and tells whoever is listening. */
+  abandon: () => void;
 };
 
 const messageLimit = 5;
@@ -50,6 +91,15 @@ const messageLimit = 5;
 const letterOrder = (letter: string) => itemLetters.indexOf(letter);
 
 const isState = (from: GameOptions | GameState): from is GameState => 'level' in from;
+
+/** A or an, before a creature's name. */
+export const withArticle = (name: string) => `${/^[aeiou]/i.test(name) ? 'an' : 'a'} ${name}`;
+
+/** What a run was ended by, as an epitaph says it. */
+export const killerName = (killedBy: string) => {
+  const name = creatureKind(killedBy)?.name ?? 'something';
+  return /^[A-Z]/.test(name) ? `the ${name}` : withArticle(name);
+};
 
 /**
  * Owns one game, started from options or carried on from a saved state. The
@@ -60,16 +110,42 @@ export const createGameStore = (from: GameOptions | GameState): GameStore => {
   const state = isState(from) ? from : createGame(from);
   const views = new Set<View>();
   const listeners = new Set<() => void>();
+  // The game as it stood on arriving at this level, for cheat mode.
+  let onArrival = saveGame(state);
 
   const snap = (messages: readonly string[]): GameSnapshot => {
     const player = getPlayer(state);
+    const { growth } = state;
+    const { caps } = roles[state.character.role];
     return {
       seed: state.seed,
       time: state.time,
       depth: state.depth,
+      deepest: state.deepest,
       hp: Math.max(0, player.hp),
       maxHp: player.maxHp,
       kills: state.kills,
+      character: state.character,
+      level: growth.level,
+      experience: experienceToGo(state),
+      attributes: { ...growth.attributes },
+      attributePoints: growth.attributePoints,
+      skillPoints: growth.skillPoints,
+      skills: skillIds.map((id) => {
+        const rank = growth.skills[id];
+        const atCap = rank >= caps[id];
+        const from = trainingFor(rank);
+        const progress = atCap ? 1 : Math.min(1, (growth.training[id] - from) / (trainingFor(rank + 1) - from));
+        return {
+          id,
+          rank: rankNames[rank] ?? 'master',
+          cap: rankNames[caps[id]] ?? 'master',
+          progress: Math.max(0, progress),
+          canAdvance: !atCap && progress >= 1 && growth.skillPoints > 0,
+        };
+      }),
+      traits: [...growth.traits],
+      damage: fighting(state, player).damage,
       inventory: [...state.inventory]
         .sort((a, b) => letterOrder(a.letter) - letterOrder(b.letter))
         .map((item) => {
@@ -82,7 +158,9 @@ export const createGameStore = (from: GameOptions | GameState): GameStore => {
         ...(player.readyAt < state.effects.quickUntil ? ['Quick'] : []),
         ...(player.readyAt < state.effects.slowUntil ? ['Slow'] : []),
       ],
-      killedBy: state.over?.killedBy,
+      holdsGlyph: holdsGlyph(state),
+      cheated: state.cheated,
+      ending: state.over,
       messages,
     };
   };
@@ -112,6 +190,7 @@ export const createGameStore = (from: GameOptions | GameState): GameStore => {
     },
     dispatch: (command) => {
       const events = step(state, command);
+      if (events.some((event) => event.type === 'arrived') && state.over == null) onArrival = saveGame(state);
       views.forEach((view) => view.apply(state, events));
       publish(events);
     },
@@ -127,5 +206,17 @@ export const createGameStore = (from: GameOptions | GameState): GameStore => {
       };
     },
     getState: () => state,
+    abandon: () => {
+      abandonRun(state);
+      snapshot = snap(snapshot.messages);
+      listeners.forEach((listener) => listener());
+    },
+    restartLevel: () => {
+      const restored = loadGame(onArrival);
+      if (restored != null) markCheated(restored);
+      return restored;
+    },
   };
 };
+
+export type { AttributeName };
