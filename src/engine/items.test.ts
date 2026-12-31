@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { playCommands } from '../test/playCommands';
 import { giveItem, placeItem, testRoom, withLevel } from '../test/withLevel';
+import { roles } from './character';
 import { createGame, getPlayer, step } from './game';
 import { describeItem, inkColours, itemIds, itemKinds, itemLetters, pageHeadings, tierName } from './items';
 import { isSeen, terrainAt } from './level';
@@ -33,21 +34,21 @@ describe('the look of things', () => {
   it('names an unknown ink by its colour and an unread page by its heading, until they are known', () => {
     const lore = createLore(5);
     const ink = { kind: 'inkOfMending', tier: 0 } as const;
-    const page = { kind: 'pageBreak', tier: 0 } as const;
+    const page = { kind: 'pageOfPassage', tier: 0 } as const;
     expect(describeItem(ink, lore)).toBe(`vial of ${lore.looks.inkOfMending} ink`);
-    expect(describeItem(page, lore)).toBe(`page headed ${lore.looks.pageBreak}`);
+    expect(describeItem(page, lore)).toBe(`page headed ${lore.looks.pageOfPassage}`);
     lore.known.inkOfMending = true;
-    lore.known.pageBreak = true;
+    lore.known.pageOfPassage = true;
     expect(describeItem(ink, lore)).toBe('ink of mending');
-    expect(describeItem(page, lore)).toBe('page break');
+    expect(describeItem(page, lore)).toBe('page of passage');
   });
 
   it('names equipment by its tier, and leaves the common unremarked', () => {
     const lore = createLore(5);
-    expect(describeItem({ kind: 'ruler', tier: 0 }, lore)).toBe('ruler');
-    expect(describeItem({ kind: 'ruler', tier: 4 }, lore)).toBe('legendary ruler');
-    expect(describeItem({ kind: 'dustJacket', tier: -2 }, lore)).toBe('ragged dust jacket');
-    expect(describeItem({ kind: 'eraser', tier: 0 }, lore)).toBe('eraser');
+    expect(describeItem({ kind: 'shortSword', tier: 0 }, lore)).toBe('short sword');
+    expect(describeItem({ kind: 'shortSword', tier: 4 }, lore)).toBe('legendary short sword');
+    expect(describeItem({ kind: 'paddedJacket', tier: -2 }, lore)).toBe('ragged padded jacket');
+    expect(describeItem({ kind: 'pickaxe', tier: 0 }, lore)).toBe('pickaxe');
     expect([-4, -3, -2, -1, 0, 1, 2, 3, 4].map(tierName)).toEqual([
       'disintegrating', 'broken', 'ragged', 'worn', 'common', 'uncommon', 'rare', 'epic', 'legendary',
     ]);
@@ -57,8 +58,8 @@ describe('the look of things', () => {
 describe('stockLevel', () => {
   it('lays the same things on a level from the same seed and depth, all on open floor', () => {
     const state = createGame({ seed: 9 });
-    const items = stockLevel(9, 1, state.level, 1);
-    expect(items).toEqual(stockLevel(9, 1, state.level, 1));
+    const items = stockLevel(9, 1, state.level, 1, roles.vanguard.favours);
+    expect(items).toEqual(stockLevel(9, 1, state.level, 1, roles.vanguard.favours));
     expect(items).toEqual(state.items);
     expect(items).toHaveLength(itemCount(1));
     items.forEach((item) => expect(terrainAt(state.level, item.x, item.y)).toBe('floor'));
@@ -83,7 +84,7 @@ describe('stockLevel', () => {
 describe('carrying', () => {
   it('picks up what lies underfoot, under the first free letter, and it takes a turn', () => {
     const state = inRoom();
-    const ruler = placeItem(state, 'ruler', 1, 1);
+    const ruler = placeItem(state, 'shortSword', 1, 1);
     expect(step(state, { type: 'pickUp' })).toEqual([{ type: 'pickedUp', item: ruler, letter: 'a', x: 1, y: 1 }]);
     expect(state.items).toEqual([]);
     expect(state.inventory).toEqual([{ ...ruler, letter: 'a' }]);
@@ -94,8 +95,8 @@ describe('carrying', () => {
 
   it('keeps a letter for as long as a thing is carried, and gives a freed one out again', () => {
     const state = inRoom();
-    const first = giveItem(state, 'ruler');
-    const second = giveItem(state, 'boneFolder');
+    const first = giveItem(state, 'shortSword');
+    const second = giveItem(state, 'dagger');
     expect([first.letter, second.letter]).toEqual(['a', 'b']);
     step(state, { type: 'drop', item: first.id });
     expect(state.inventory.map((item) => item.letter)).toEqual(['b']);
@@ -107,22 +108,22 @@ describe('carrying', () => {
     const state = inRoom();
     for (let count = 0; count < 52; count += 1) giveItem(state, 'blankPage');
     expect(new Set(state.inventory.map((item) => item.letter))).toEqual(new Set(itemLetters));
-    placeItem(state, 'ruler', 1, 1);
+    placeItem(state, 'shortSword', 1, 1);
     expect(step(state, { type: 'pickUp' })).toEqual([{ type: 'refused', reason: 'handsFull' }]);
   });
 
   it('drops a thing where the player stands', () => {
     const state = inRoom(4, 2);
-    const ruler = giveItem(state, 'ruler');
+    const ruler = giveItem(state, 'shortSword');
     const [event] = step(state, { type: 'drop', item: ruler.id });
     expect(event).toMatchObject({ type: 'dropped', x: 4, y: 2 });
     expect(state.inventory).toEqual([]);
-    expect(state.items).toEqual([{ id: ruler.id, kind: 'ruler', tier: 0, blessing: 'uncursed', x: 4, y: 2 }]);
+    expect(state.items).toEqual([{ id: ruler.id, kind: 'shortSword', tier: 0, blessing: 'uncursed', x: 4, y: 2 }]);
   });
 
   it('refuses what is not carried, and what a verb does not suit', () => {
     const state = inRoom();
-    const ruler = giveItem(state, 'ruler');
+    const ruler = giveItem(state, 'shortSword');
     expect(step(state, { type: 'drink', item: 999 })).toEqual([{ type: 'refused', reason: 'notCarried' }]);
     expect(step(state, { type: 'drink', item: ruler.id })).toEqual([{ type: 'refused', reason: 'wrongKind' }]);
     expect(step(state, { type: 'wear', item: ruler.id })).toEqual([{ type: 'refused', reason: 'wrongKind' }]);
@@ -134,9 +135,9 @@ describe('carrying', () => {
 describe('equipment', () => {
   it('wields and wears, swapping out what was in use', () => {
     const state = inRoom();
-    const ruler = giveItem(state, 'ruler');
-    const blade = giveItem(state, 'guillotineBlade');
-    const jacket = giveItem(state, 'dustJacket');
+    const ruler = giveItem(state, 'shortSword');
+    const blade = giveItem(state, 'greatsword');
+    const jacket = giveItem(state, 'paddedJacket');
     expect(step(state, { type: 'wield', item: ruler.id })).toEqual([{ type: 'equipped', item: ruler, slot: 'weapon' }]);
     expect(step(state, { type: 'wear', item: jacket.id })).toEqual([{ type: 'equipped', item: jacket, slot: 'armour' }]);
     expect(step(state, { type: 'wield', item: blade.id })).toEqual([
@@ -151,8 +152,8 @@ describe('equipment', () => {
 
   it('will not let go of a cursed thing: not to take it off, swap it, or drop it', () => {
     const state = inRoom();
-    const cursed = giveItem(state, 'ruler', { blessing: 'cursed' });
-    const blade = giveItem(state, 'guillotineBlade');
+    const cursed = giveItem(state, 'shortSword', { blessing: 'cursed' });
+    const blade = giveItem(state, 'greatsword');
     step(state, { type: 'wield', item: cursed.id });
     const stuck = [{ type: 'stuck', item: cursed }];
     expect(step(state, { type: 'takeOff', item: cursed.id })).toEqual(stuck);
@@ -166,7 +167,7 @@ describe('equipment', () => {
 
   it('takes off what is dropped while in use', () => {
     const state = inRoom();
-    const jacket = giveItem(state, 'dustJacket');
+    const jacket = giveItem(state, 'paddedJacket');
     step(state, { type: 'wear', item: jacket.id });
     const events = step(state, { type: 'drop', item: jacket.id });
     expect(events.map((event) => event.type)).toEqual(['unequipped', 'dropped']);
@@ -237,18 +238,18 @@ describe('pages', () => {
   it('lays out the whole level, or takes away what was known if cursed', () => {
     const state = inRoom();
     expect(isSeen(state.level, 22, 8)).toBe(false);
-    const events = step(state, { type: 'read', item: giveItem(state, 'pageOfContents').id });
+    const events = step(state, { type: 'read', item: giveItem(state, 'pageOfMapping').id });
     expect(events.map((event) => event.type)).toEqual(['used', 'levelRevealed', 'identified']);
     expect(state.level.seen.every((seen) => seen)).toBe(true);
 
-    step(state, { type: 'read', item: giveItem(state, 'pageOfContents', { blessing: 'cursed' }).id });
+    step(state, { type: 'read', item: giveItem(state, 'pageOfMapping', { blessing: 'cursed' }).id });
     expect(isSeen(state.level, 22, 8)).toBe(false);
     expect(isSeen(state.level, 1, 1)).toBe(true);
   });
 
   it('breaks the page: the player is somewhere else on the level, on open floor', () => {
     const state = inRoom();
-    const events = step(state, { type: 'read', item: giveItem(state, 'pageBreak').id });
+    const events = step(state, { type: 'read', item: giveItem(state, 'pageOfPassage').id });
     const player = getPlayer(state);
     expect(events.map((event) => event.type)).toEqual(['used', 'moved', 'whisked', 'levelRevealed', 'identified']);
     expect({ x: player.x, y: player.y }).not.toEqual({ x: 1, y: 1 });
@@ -259,25 +260,25 @@ describe('pages', () => {
   it('corrects curses: on what is in use, or on everything if blessed, and is known only if it did', () => {
     const cursedPair = () => {
       const state = inRoom();
-      const held = giveItem(state, 'ruler', { blessing: 'cursed' });
-      const packed = giveItem(state, 'dustJacket', { blessing: 'cursed' });
+      const held = giveItem(state, 'shortSword', { blessing: 'cursed' });
+      const packed = giveItem(state, 'paddedJacket', { blessing: 'cursed' });
       step(state, { type: 'wield', item: held.id });
       return { state, held, packed };
     };
 
     const plain = cursedPair();
-    step(plain.state, { type: 'read', item: giveItem(plain.state, 'errata').id });
+    step(plain.state, { type: 'read', item: giveItem(plain.state, 'pageOfUnbinding').id });
     expect([plain.held.blessing, plain.packed.blessing]).toEqual(['uncursed', 'cursed']);
-    expect(plain.state.lore.known.errata).toBe(true);
+    expect(plain.state.lore.known.pageOfUnbinding).toBe(true);
     expect(step(plain.state, { type: 'takeOff', item: plain.held.id })[0]).toMatchObject({ type: 'unequipped' });
 
     const blessed = cursedPair();
-    step(blessed.state, { type: 'read', item: giveItem(blessed.state, 'errata', { blessing: 'blessed' }).id });
+    step(blessed.state, { type: 'read', item: giveItem(blessed.state, 'pageOfUnbinding', { blessing: 'blessed' }).id });
     expect([blessed.held.blessing, blessed.packed.blessing]).toEqual(['uncursed', 'uncursed']);
 
     const wasted = inRoom();
-    step(wasted, { type: 'read', item: giveItem(wasted, 'errata').id });
-    expect(wasted.lore.known.errata).toBeUndefined();
+    step(wasted, { type: 'read', item: giveItem(wasted, 'pageOfUnbinding').id });
+    expect(wasted.lore.known.pageOfUnbinding).toBeUndefined();
   });
 
   it('may be blank', () => {

@@ -16,6 +16,22 @@
   width: 100%;
 }
 
+.main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: tokens.$space-m;
+  min-width: 0;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: tokens.$space-s tokens.$space-m;
+  font-size: tokens.$font-size-s;
+}
+
 .side {
   display: flex;
   flex-direction: column;

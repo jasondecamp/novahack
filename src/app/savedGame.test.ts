@@ -14,7 +14,7 @@ describe('the saved game', () => {
   it('is not kept for a run that is over, and replaces any that was', () => {
     const state = createGame({ seed: 7 });
     keepSavedGame(state);
-    keepSavedGame({ ...state, over: { killedBy: 'blot' } });
+    keepSavedGame({ ...state, over: { outcome: 'died', killedBy: 'hollowGiant' } });
     expect(takeSavedGame()).toBeUndefined();
   });
 

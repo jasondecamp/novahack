@@ -14,8 +14,9 @@ import { verbApplies, verbNothing, verbQuestion } from '../../itemVerbs';
 import type { Pending } from '../../itemVerbs';
 import { commandFor, commandIdForKey, directionOf, isItemVerb, keyOf } from '../../keyMap';
 import type { ItemVerb, KeyMap } from '../../keyMap';
+import { roles } from '../../../engine';
+import type { RoleId } from '../../../engine';
 import { ringColours, roleColours } from '../../palette';
-import { raceGlyphs } from '../../races';
 import styles from './MapView.module.scss';
 
 type MapViewProps = {
@@ -29,9 +30,8 @@ type MapViewProps = {
   onInspect: (inspection: Inspection) => void;
 };
 
-const css3dOptions = (display: DisplaySettings): Css3dOptions => ({
-  glyph: raceGlyphs[display.race],
-  ...roleColours[display.role][display.ground],
+const css3dOptions = (display: DisplaySettings, role: RoleId): Css3dOptions => ({
+  ...roleColours[roles[role].name][display.ground],
   ring: ringColours[display.god][display.ground],
   invisible: display.invisible,
   dark: display.ground === 'dark',
@@ -56,23 +56,24 @@ const visionMatrices = {
  */
 export const MapView = ({ keyMap, display, pending, onPending, onVerb, onInspect }: MapViewProps) => {
   const store = useGameStore();
-  const { inventory } = useGameSnapshot();
+  const { inventory, character } = useGameSnapshot();
+  const { role } = character;
   const container = useRef<HTMLDivElement>(null);
   const view = useRef<View | null>(null);
   const css3d = useRef<Css3dView | null>(null);
-  const options = useRef(display);
+  const options = useRef(css3dOptions(display, role));
   const { renderer } = display;
 
   useEffect(() => {
-    options.current = display;
-    css3d.current?.setOptions(css3dOptions(display));
-  }, [display]);
+    options.current = css3dOptions(display, role);
+    css3d.current?.setOptions(options.current);
+  }, [display, role]);
 
   useEffect(() => {
     if (container.current == null) return undefined;
     let made: View;
     if (renderer === '3d') {
-      css3d.current = createCss3dView(container.current, css3dOptions(options.current));
+      css3d.current = createCss3dView(container.current, options.current);
       made = css3d.current;
     } else {
       made = createTextView(container.current, { rememberedClass: styles.remembered });
@@ -118,7 +119,9 @@ export const MapView = ({ keyMap, display, pending, onPending, onVerb, onInspect
       if (item != null) onVerb(waiting.verb, item);
     } else if (waiting.type === 'direction') {
       onPending(null);
-      if (direction != null) store.dispatch({ type: 'dig', ...direction });
+      if (direction == null) return;
+      if (waiting.use === 'blast') store.dispatch({ type: 'blast', item: waiting.item, ...direction });
+      else store.dispatch({ type: 'dig', ...direction });
     } else if (direction != null) {
       const { width, height } = store.getState().level;
       lookAt(

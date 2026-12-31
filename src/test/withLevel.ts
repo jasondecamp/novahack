@@ -1,4 +1,4 @@
-import { creatureKinds, getPlayer, itemLetters, parseLevel, refreshSight } from '../engine';
+import { attributeNames, getPlayer, itemLetters, makeCreature, parseLevel, refreshSight, skillIds } from '../engine';
 import type { Actor, Blessing, CarriedItem, CreatureId, GameState, Item, ItemId } from '../engine';
 
 /** A plain room for tests that need to know exactly where the walls are. */
@@ -15,10 +15,36 @@ export const testRoom: readonly string[] = [
   '########################',
 ];
 
-/** Swaps the game's level for one drawn in text, with the player at `x`, `y` and nobody and nothing else on it. */
+/**
+ * Makes the player plain, so that a test's numbers don't depend on a race or
+ * a role: nothing carried, no traits, no skill, every attribute ten, and 24
+ * health. Barehanded, such a player does 1 to 4.
+ */
+export const makePlain = (state: GameState) => {
+  const player = getPlayer(state);
+  state.inventory = [];
+  state.equipped = {};
+  state.growth.traits = [];
+  attributeNames.forEach((name) => {
+    state.growth.attributes[name] = 10;
+  });
+  skillIds.forEach((id) => {
+    state.growth.skills[id] = 0;
+    state.growth.training[id] = 0;
+  });
+  player.speed = 100;
+  player.hp = 24;
+  player.maxHp = 24;
+  return state;
+};
+
+/**
+ * Swaps the game's level for one drawn in text, with a plain player at `x`,
+ * `y` and nobody and nothing else on it.
+ */
 export const withLevel = (state: GameState, rows: readonly string[], x: number, y: number) => {
   state.level = parseLevel(rows);
-  const player = getPlayer(state);
+  const player = getPlayer(makePlain(state));
   state.actors = [player];
   state.items = [];
   player.x = x;
@@ -27,21 +53,11 @@ export const withLevel = (state: GameState, rows: readonly string[], x: number, 
   return state;
 };
 
-/** Puts a creature of a kind on the level, at full health, and returns it. */
+/** Puts a creature of a kind on the level, at full health and aware of the player, and returns it. */
 export const addCreature = (state: GameState, kind: CreatureId, x: number, y: number): Actor => {
-  const row = creatureKinds[kind];
-  const creature: Actor = {
-    id: state.nextActorId,
-    kind,
-    glyph: row.glyph,
-    x,
-    y,
-    speed: row.speed,
-    readyAt: getPlayer(state).readyAt,
-    hp: row.hp,
-    maxHp: row.hp,
-    provoked: false,
-  };
+  const creature = makeCreature(state.nextActorId, kind, x, y);
+  creature.readyAt = getPlayer(state).readyAt;
+  creature.aware = true;
   state.nextActorId += 1;
   state.actors.push(creature);
   return creature;

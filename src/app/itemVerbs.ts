@@ -15,7 +15,7 @@ export const verbApplies = (verb: ItemVerb, item: CarriedEntry) => {
     case 'takeOff':
       return item.slot != null;
     case 'apply':
-      return item.class === 'tool';
+      return item.class === 'tool' || item.class === 'charge';
     default:
       return true;
   }
@@ -51,5 +51,5 @@ export const verbNothing: Record<ItemVerb, string> = {
  */
 export type Pending =
   | { type: 'item'; verb: ItemVerb }
-  | { type: 'direction'; item: number }
+  | { type: 'direction'; item: number; use: 'dig' | 'blast' }
   | { type: 'look'; x: number; y: number };

@@ -1,7 +1,7 @@
 import type { Floor, GameState, Level, Terrain } from './types';
 
 /** Raised whenever a save written by an older build could no longer be read. */
-export const saveVersion = 2;
+export const saveVersion = 3;
 
 const terrainCodes: Record<Terrain, string> = { wall: '#', floor: '.', stairsDown: '>', stairsUp: '<' };
 const terrainOf = Object.fromEntries(
@@ -11,7 +11,7 @@ const terrainOf = Object.fromEntries(
 // A level is four long arrays, which as JSON run to hundreds of kilobytes.
 // Packed as a character a tile they are a tenth of that.
 type PackedLevel = { width: number; height: number; terrain: string; fixed: string; visible: string; seen: string };
-type PackedFloor = { level: PackedLevel; actors: Floor['actors']; items: Floor['items'] };
+type PackedFloor = Omit<Floor, 'level'> & { level: PackedLevel };
 
 const packFlags = (flags: readonly boolean[]) => flags.map((flag) => (flag ? '1' : '0')).join('');
 const unpackFlags = (flags: string) => [...flags].map((flag) => flag === '1');
@@ -38,7 +38,7 @@ const unpackLevel = (level: PackedLevel): Level => ({
 export const saveGame = (state: GameState): string => {
   const floors: Record<string, PackedFloor> = {};
   Object.entries(state.floors).forEach(([depth, floor]) => {
-    floors[depth] = { level: packLevel(floor.level), actors: floor.actors, items: floor.items };
+    floors[depth] = { ...floor, level: packLevel(floor.level) };
   });
   return JSON.stringify({ version: saveVersion, state: { ...state, level: packLevel(state.level), floors } });
 };
@@ -57,7 +57,7 @@ export const loadGame = (text: string): GameState | undefined => {
     };
     const floors: GameState['floors'] = {};
     Object.entries(packed.floors).forEach(([depth, floor]) => {
-      floors[Number(depth)] = { level: unpackLevel(floor.level), actors: floor.actors, items: floor.items };
+      floors[Number(depth)] = { ...floor, level: unpackLevel(floor.level) };
     });
     return { ...packed, level: unpackLevel(packed.level), floors };
   } catch {

@@ -88,7 +88,7 @@ describe('step', () => {
     const state = inRoom(14, 5);
     expect(step(state, { type: 'dig', dx: 1, dy: 0 })).toEqual([{ type: 'refused', reason: 'noTool' }]);
     expect(state.time).toBe(0);
-    giveItem(state, 'eraser');
+    giveItem(state, 'pickaxe');
     expect(isVisible(state.level, 17, 5)).toBe(false);
     expect(step(state, { type: 'dig', dx: 1, dy: 0 })).toEqual([
       { type: 'terrainChanged', x: 15, y: 5, from: 'wall', to: 'floor' },
@@ -101,14 +101,14 @@ describe('step', () => {
 
   it('cannot dig through the boundary of the level', () => {
     const state = inRoom(1, 1);
-    giveItem(state, 'eraser');
+    giveItem(state, 'pickaxe');
     expect(step(state, { type: 'dig', dx: 0, dy: -1 })).toEqual([{ type: 'resisted', x: 1, y: 0 }]);
     expect(terrainAt(state.level, 1, 0)).toBe('wall');
   });
 
   it('does nothing when asked to dig at open floor', () => {
     const state = inRoom(1, 1);
-    giveItem(state, 'eraser');
+    giveItem(state, 'pickaxe');
     expect(step(state, { type: 'dig', dx: 1, dy: 0 })).toEqual([]);
     expect(state.time).toBe(0);
   });
@@ -143,10 +143,10 @@ describe('stairs', () => {
 
   it('keeps a level as it was left, and brings the player back to the stairs they took', () => {
     const state = inRoom(14, 5);
-    giveItem(state, 'eraser');
-    const left = placeItem(state, 'ruler', 3, 4);
+    giveItem(state, 'pickaxe');
+    const left = placeItem(state, 'shortSword', 3, 4);
     step(state, { type: 'dig', dx: 1, dy: 0 });
-    const creature = addCreature(state, 'placeholder', 3, 3);
+    const creature = addCreature(state, 'husk', 3, 3);
     playCommands(state, [{ type: 'move', dx: 1, dy: 0 }, { type: 'move', dx: 1, dy: 0 }, { type: 'move', dx: 1, dy: 1 }]);
     expect(getPlayer(state)).toMatchObject({ x: 17, y: 6 });
 
@@ -169,7 +169,7 @@ describe('stairs', () => {
 
   it('gives no one on a level the turns that passed while the player was away', () => {
     const state = inRoom(17, 6);
-    const creature = addCreature(state, 'orphan', 2, 2);
+    const creature = addCreature(state, 'hollowRat', 2, 2);
     step(state, { type: 'descend' });
     playCommands(state, waits(30));
     const events = step(state, { type: 'ascend' });
@@ -197,7 +197,7 @@ describe('the scheduler', () => {
   // A placeholder keeps still, so its turns show only in the time it has used.
   const withOther = (speed: number) => {
     const state = inRoom(1, 1);
-    const other = addCreature(state, 'placeholder', 20, 8);
+    const other = addCreature(state, 'husk', 20, 8);
     other.speed = speed;
     return { state, other };
   };
@@ -231,7 +231,7 @@ describe('the scheduler', () => {
 describe('creatures', () => {
   it('come for the player on sight and attack when they arrive', () => {
     const state = inRoom(1, 1);
-    const orphan = addCreature(state, 'orphan', 6, 1);
+    const orphan = addCreature(state, 'hollowRat', 6, 1);
     const events = playCommands(state, waits(12));
     expect(Math.max(Math.abs(orphan.x - 1), Math.abs(orphan.y - 1))).toBe(1);
     expect(events.some((event) => event.type === 'attacked' && event.attackerId === orphan.id)).toBe(true);
@@ -239,7 +239,7 @@ describe('creatures', () => {
 
   it('keep still until hurt, if that is their way, and hunt from then on', () => {
     const state = inRoom(1, 1);
-    const placeholder = addCreature(state, 'placeholder', 2, 1);
+    const placeholder = addCreature(state, 'husk', 2, 1);
     const quiet = playCommands(state, waits(10));
     expect(quiet.every((event) => event.type === 'waited')).toBe(true);
     expect(placeholder).toMatchObject({ x: 2, y: 1, provoked: false });
@@ -254,7 +254,7 @@ describe('creatures', () => {
   it('do not act on what they cannot see', () => {
     const state = inRoom(1, 1);
     // Inside the walled alcove, out of the player's sight.
-    const widow = addCreature(state, 'widow', 18, 5);
+    const widow = addCreature(state, 'hollowWolf', 18, 5);
     const events = playCommands(state, waits(20));
     expect(events.some((event) => event.type === 'attacked')).toBe(false);
     expect(widow.x).toBeGreaterThanOrEqual(16);
@@ -275,7 +275,7 @@ describe('creatures', () => {
 describe('combat', () => {
   it('attacks by walking into a creature, and removes one that dies', () => {
     const state = inRoom(1, 1);
-    const typo = addCreature(state, 'typo', 2, 1);
+    const typo = addCreature(state, 'voidbug', 2, 1);
     typo.speed = 1;
     const first = step(state, { type: 'move', dx: 1, dy: 0 });
     expect(first[0]).toMatchObject({ type: 'attacked', attackerId: 1, defenderId: typo.id, x: 2, y: 1 });
@@ -284,7 +284,7 @@ describe('combat', () => {
 
     let events = first;
     for (let blows = 0; state.actors.includes(typo) && blows < 60; blows += 1) events = step(state, { type: 'move', dx: 1, dy: 0 });
-    expect(events).toContainEqual({ type: 'died', actorId: typo.id, kind: 'typo', x: 2, y: 1 });
+    expect(events).toContainEqual({ type: 'died', actorId: typo.id, kind: 'voidbug', x: 2, y: 1 });
     expect(state.actors).toEqual([getPlayer(state)]);
     expect(state.kills).toBe(1);
   });
@@ -293,7 +293,7 @@ describe('combat', () => {
     const blows = (arm: (state: GameState) => void) => {
       const state = inRoom(1, 1);
       arm(state);
-      const blot = addCreature(state, 'blot', 2, 1);
+      const blot = addCreature(state, 'hollowGiant', 2, 1);
       blot.hp = 100000;
       getPlayer(state).hp = 100000;
       const events = playCommands(state, Array.from({ length: 400 }, () => ({ type: 'move' as const, dx: 1 as const, dy: 0 as const })));
@@ -302,24 +302,24 @@ describe('combat', () => {
       return { least: Math.min(...dealt), most: Math.max(...dealt), taken };
     };
     const bare = blows(() => undefined);
-    expect(bare).toMatchObject({ least: 2, most: 6 });
+    expect(bare).toMatchObject({ least: 1, most: 4 });
 
     // A legendary guillotine blade: 5 to 11, and four more for its tier.
     const armed = blows((state) => {
-      const blade = giveItem(state, 'guillotineBlade', { tier: 4 });
+      const blade = giveItem(state, 'greatsword', { tier: 4 });
       step(state, { type: 'wield', item: blade.id });
     });
     expect(armed).toMatchObject({ least: 9, most: 15 });
 
     // A disintegrating bone folder: 2 to 5 less four, but never less than one.
     const failing = blows((state) => {
-      const folder = giveItem(state, 'boneFolder', { tier: -4 });
+      const folder = giveItem(state, 'dagger', { tier: -4 });
       step(state, { type: 'wield', item: folder.id });
     });
     expect(failing).toMatchObject({ least: 1, most: 1 });
 
     const armoured = blows((state) => {
-      const slipcase = giveItem(state, 'slipcase', { tier: 4, blessing: 'blessed' });
+      const slipcase = giveItem(state, 'platedCoat', { tier: 4, blessing: 'blessed' });
       step(state, { type: 'wear', item: slipcase.id });
     });
     expect(armoured.taken).toBeLessThan(bare.taken / 2);
@@ -327,7 +327,7 @@ describe('combat', () => {
 
   it('hurts only on a hit, by an amount within the range of the attacker', () => {
     const state = inRoom(1, 1);
-    const blot = addCreature(state, 'blot', 2, 1);
+    const blot = addCreature(state, 'hollowGiant', 2, 1);
     blot.hp = 1000;
     const blows = playCommands(state, Array.from({ length: 60 }, () => ({ type: 'move' as const, dx: 1 as const, dy: 0 as const })))
       .flatMap((event) => (event.type === 'attacked' && event.attackerId === 1 ? [event] : []));
@@ -335,8 +335,8 @@ describe('combat', () => {
     expect(blows.some((blow) => !blow.hit)).toBe(true);
     blows.forEach((blow) => {
       if (blow.hit) {
-        expect(blow.damage).toBeGreaterThanOrEqual(2);
-        expect(blow.damage).toBeLessThanOrEqual(6);
+        expect(blow.damage).toBeGreaterThanOrEqual(1);
+        expect(blow.damage).toBeLessThanOrEqual(4);
       } else {
         expect(blow.damage).toBe(0);
       }
@@ -356,11 +356,11 @@ describe('combat', () => {
   it('ends the run when the player dies, after which nothing happens', () => {
     const state = inRoom(1, 1);
     getPlayer(state).hp = 1;
-    addCreature(state, 'erasure', 2, 1);
+    addCreature(state, 'spectre', 2, 1);
     const events = playCommands(state, waits(40));
     expect(events).toContainEqual({ type: 'died', actorId: 1, kind: 'player', x: 1, y: 1 });
     expect(events[events.length - 1]).toMatchObject({ type: 'died', actorId: 1 });
-    expect(state.over).toEqual({ killedBy: 'erasure' });
+    expect(state.over).toEqual({ outcome: 'died', killedBy: 'spectre' });
     const frozen = JSON.stringify(state);
     expect(step(state, { type: 'wait' })).toEqual([]);
     expect(JSON.stringify(state)).toBe(frozen);

@@ -1,3 +1,4 @@
+import type { AttributeName, Attributes, Character, SkillId, TraitId } from './character';
 import type { CarriedItem, InkEffect, Item, ItemId, Lore, PageEffect } from './items';
 import type { RngState } from './rng';
 
@@ -35,6 +36,10 @@ export type Actor = {
   maxHp: number;
   /** It has been hurt, which rouses a creature that was keeping still. */
   provoked: boolean;
+  /** It has noticed the player. A blow against one that hasn't is a blow unseen. */
+  aware: boolean;
+  /** The kind of creature a shapeshifter is fighting as, when it has taken another's shape. */
+  form?: string;
 };
 
 /** A level the player has left, kept as it was, with the creatures and things still on it. */
@@ -42,6 +47,27 @@ export type Floor = {
   level: Level;
   actors: Actor[];
   items: Item[];
+  /** More creatures have come to it since the player took the glyph. */
+  refilled: boolean;
+};
+
+/** What the player has become over the run: everything about them that grows. */
+export type Growth = {
+  /** The sum of experience gained. The level of experience follows from it. */
+  experience: number;
+  level: number;
+  attributes: Attributes;
+  traits: TraitId[];
+  /** The rank reached in each skill. */
+  skills: Record<SkillId, number>;
+  /** How much each skill has been used since the game began. */
+  training: Record<SkillId, number>;
+  /** Points to spend on advancing skills, one earned at each level. */
+  skillPoints: number;
+  /** Points to spend on attributes, one earned every few levels. */
+  attributePoints: number;
+  /** How much each attribute has been exercised toward growing by itself. */
+  exercise: Attributes;
 };
 
 /**
@@ -66,6 +92,10 @@ export type GameState = {
   inventory: CarriedItem[];
   /** The ids of the items the player has in hand and on. */
   equipped: { weapon?: number; armour?: number };
+  /** Who the player chose to be. */
+  character: Character;
+  /** What they have become. */
+  growth: Growth;
   /** What the player knows of inks and pages. */
   lore: Lore;
   /** Passing states of the player, each by the game time at which it ends. */
@@ -77,8 +107,17 @@ export type GameState = {
   nextItemId: number;
   /** How many creatures the player has killed. */
   kills: number;
-  /** Set when the run has ended, with the kind of creature that ended it. */
-  over?: { killedBy: string };
+  /** The level the current one was refilled on, if the player holds the glyph. */
+  refilledHere: boolean;
+  /** The deepest level the player has reached. */
+  deepest: number;
+  /** The run used cheat mode. This is never unset. */
+  cheated: boolean;
+  /**
+   * Set when the run has ended: in death, with the kind of creature that did
+   * it; in getting out with the glyph; or in the player giving it up.
+   */
+  over?: { outcome: 'died'; killedBy: string } | { outcome: 'won' } | { outcome: 'abandoned' };
 };
 
 /** One step on the grid; -1, 0, or 1 on each axis. */
@@ -96,6 +135,12 @@ export type Command =
   | { type: 'wield'; item: number }
   | { type: 'wear'; item: number }
   | { type: 'takeOff'; item: number }
+  /** Use a blasting charge, thrown that way. */
+  | { type: 'blast'; item: number; dx: Step; dy: Step }
+  /** Spend a skill point on a skill that has been used enough. */
+  | { type: 'advance'; skill: SkillId }
+  /** Spend an attribute point. */
+  | { type: 'raise'; attribute: AttributeName }
   | { type: 'descend' }
   | { type: 'ascend' }
   | { type: 'wait' };
@@ -108,6 +153,21 @@ export type GameEvent =
   | { type: 'waited'; actorId: number }
   /** What the player can see has changed. */
   | { type: 'sightChanged' }
+  /** A charge burst, centred on `x`, `y`, reaching `radius` tiles each way. */
+  | { type: 'blasted'; x: number; y: number; radius: number }
+  /** The player struck something that had not noticed them. */
+  | { type: 'ambushed'; defenderId: number }
+  | { type: 'gainedLevel'; level: number }
+  /** A skill has been used enough to be advanced. */
+  | { type: 'skillReady'; skill: SkillId }
+  | { type: 'skillAdvanced'; skill: SkillId; rank: number }
+  | { type: 'attributeGrew'; attribute: AttributeName; to: number; chosen: boolean }
+  /** A shapeshifter took another shape. */
+  | { type: 'shifted'; actorId: number; kind: string; form: string }
+  /** The player took up the glyph, and everything in the dungeon knows it. */
+  | { type: 'glyphTaken' }
+  /** The player got out of the dungeon with the glyph. */
+  | { type: 'escaped' }
   /** One actor struck at another. `x`, `y` is where the defender stands. */
   | {
     type: 'attacked';
@@ -136,7 +196,10 @@ export type GameEvent =
   /** The player was moved without walking: `moved` says where from and to. */
   | { type: 'whisked' }
   /** A command that could not be carried out, and why. */
-  | { type: 'refused'; reason: 'nothingHere' | 'handsFull' | 'notCarried' | 'wrongKind' | 'noTool' | 'notWorn' }
+  | {
+    type: 'refused';
+    reason: 'nothingHere' | 'handsFull' | 'notCarried' | 'wrongKind' | 'noTool' | 'notWorn' | 'notReady' | 'noPoints';
+  }
   /** The player arrived on another level, which replaces the one in view. */
   | { type: 'arrived'; depth: number; from: 'above' | 'below' }
   /** The player asked for stairs that are not underfoot. */
@@ -149,4 +212,6 @@ export type GameOptions = {
   seed: number;
   /** The level to start on, for tests and measurements. A real game starts on 1. */
   depth?: number;
+  /** Who to play. A human Vanguard, if nobody is chosen. */
+  character?: Character;
 };

@@ -1,0 +1,131 @@
+@use '../../styles/tokens';
+
+.creation {
+  display: flex;
+  flex-direction: column;
+  gap: tokens.$space-m;
+  max-width: 720px;
+}
+
+.heading {
+  margin: 0;
+  font-family: tokens.$font-map;
+  font-size: tokens.$font-size-map;
+  font-weight: 400;
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: tokens.$space-s;
+  margin: 0;
+  padding: tokens.$space-m;
+  border: 1px solid tokens.$color-rule;
+  border-radius: tokens.$radius;
+
+  legend {
+    padding: 0 tokens.$space-xs;
+    color: tokens.$color-ink-muted;
+    font-family: tokens.$font-map;
+    font-size: tokens.$font-size-s;
+  }
+}
+
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: tokens.$space-s;
+}
+
+.choice,
+.portrait {
+  display: flex;
+  align-items: center;
+  gap: tokens.$space-xs;
+  padding: tokens.$space-xs tokens.$space-s;
+  border: 1px solid tokens.$color-rule;
+  border-radius: tokens.$radius;
+  cursor: pointer;
+}
+
+.chosen {
+  border-color: tokens.$color-ink;
+  outline: 1px solid tokens.$color-ink;
+}
+
+.glyph {
+  font-family: tokens.$font-map;
+  font-weight: 700;
+}
+
+.frame {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 80px;
+  border: 2px solid;
+  font-family: tokens.$font-map;
+  font-size: 32px;
+  font-weight: 700;
+}
+
+.note {
+  margin: 0;
+  color: tokens.$color-ink-muted;
+  font-size: tokens.$font-size-s;
+}
+
+.traits {
+  display: flex;
+  flex-direction: column;
+  gap: tokens.$space-xs;
+  margin: 0;
+  padding: 0;
+  font-size: tokens.$font-size-s;
+  list-style: none;
+}
+
+.attributes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: tokens.$space-s tokens.$space-l;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.attribute {
+  display: flex;
+  align-items: center;
+  gap: tokens.$space-s;
+  font-family: tokens.$font-map;
+  font-size: tokens.$font-size-s;
+}
+
+.name {
+  flex: 1;
+  text-transform: capitalize;
+}
+
+.score {
+  width: 2ch;
+  text-align: right;
+}
+
+.roll {
+  align-self: flex-start;
+}
+
+.nameField {
+  display: flex;
+  align-items: center;
+  gap: tokens.$space-s;
+}
+
+.start {
+  align-self: flex-start;
+  padding: tokens.$space-s tokens.$space-l;
+  font-family: tokens.$font-map;
+  font-size: tokens.$font-size-m;
+}

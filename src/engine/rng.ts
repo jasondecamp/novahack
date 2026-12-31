@@ -11,7 +11,13 @@ export type RngState = { state: number };
  * things, and nothing else draws from any of them, so a level is the same whenever and however it is reached.
  * `play` decides what happens during the run: who hits, who wanders where.
  */
-export type StreamName = 'play' | 'lore' | `layout:${number}` | `content:${number}` | `items:${number}`;
+export type StreamName =
+  | 'play'
+  | 'lore'
+  | `layout:${number}`
+  | `content:${number}`
+  | `refill:${number}`
+  | `items:${number}`;
 
 // FNV-1a over the stream's name, folded into the seed.
 const hashName = (seed: number, name: string) => {

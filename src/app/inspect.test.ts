@@ -8,11 +8,11 @@ const inRoom = (x = 1, y = 1) => withLevel(createGame({ seed: 1 }), testRoom, x,
 describe('inspectCarried', () => {
   it('tells what equipment is and does, tier counted in, and whether it is in use', () => {
     const state = inRoom();
-    const ruler = giveItem(state, 'ruler', { tier: 2 });
+    const ruler = giveItem(state, 'shortSword', { tier: 2 });
     expect(inspectCarried(state, ruler)).toEqual({
-      title: 'Rare ruler',
+      title: 'Rare short sword',
       lines: [
-        'A length of hardwood with a brass edge. Rules were made to be enforced.',
+        'A plain, serviceable blade.',
         'A weapon of rare quality. It does 5 to 9 when it hits.',
         'You cannot tell whether it is blessed or cursed.',
       ],
@@ -20,7 +20,7 @@ describe('inspectCarried', () => {
     state.equipped.weapon = ruler.id;
     expect(inspectCarried(state, ruler).lines).toContain('You have it in hand.');
 
-    const jacket = giveItem(state, 'dustJacket', { tier: -4 });
+    const jacket = giveItem(state, 'paddedJacket', { tier: -4 });
     expect(inspectCarried(state, jacket).lines).toContain(
       'Armour of disintegrating quality. It turns aside about 0 blows in a hundred.',
     );
@@ -37,23 +37,23 @@ describe('inspectCarried', () => {
     state.lore.known.inkOfMending = true;
     expect(inspectCarried(state, ink)).toMatchObject({
       title: 'Ink of mending',
-      lines: ['It closes wounds as it would close a tear in a page.', 'You cannot tell whether it is blessed or cursed.'],
+      lines: ['It closes wounds as it is drunk.', 'You cannot tell whether it is blessed or cursed.'],
     });
   });
 
-  it('explains how the eraser is used', () => {
+  it('explains how the pickaxe is used', () => {
     const state = inRoom();
-    expect(inspectCarried(state, giveItem(state, 'eraser')).lines[0]).toContain('hold Shift and a direction');
+    expect(inspectCarried(state, giveItem(state, 'pickaxe')).lines[0]).toContain('hold Shift and a direction');
   });
 });
 
 describe('inspectTile', () => {
   it('describes a creature in sight, and how it fares', () => {
     const state = inRoom();
-    const orphan = addCreature(state, 'orphan', 4, 1);
+    const orphan = addCreature(state, 'hollowRat', 4, 1);
     expect(inspectTile(state, 4, 1)).toEqual({
-      title: 'Orphan',
-      lines: ['A line stranded at the foot of a page, slow and hungry for company.', 'It is unhurt.'],
+      title: 'Hollow rat',
+      lines: ['What is left of a rat when everything inside it has gone. It still bites.', 'It is unhurt.'],
     });
     orphan.hp = 1;
     expect(inspectTile(state, 4, 1).lines).toContain('It is badly hurt.');
@@ -69,22 +69,22 @@ describe('inspectTile', () => {
 
   it('describes what lies on a tile, the topmost in full and the rest by name', () => {
     const state = inRoom();
-    placeItem(state, 'ruler', 3, 1);
-    placeItem(state, 'eraser', 3, 1);
+    placeItem(state, 'shortSword', 3, 1);
+    placeItem(state, 'pickaxe', 3, 1);
     const found = inspectTile(state, 3, 1);
-    expect(found.title).toBe('Eraser');
-    expect(found.lines).toContain('Under it: a ruler.');
+    expect(found.title).toBe('Pickaxe');
+    expect(found.lines).toContain('Under it: a short sword.');
 
-    addCreature(state, 'typo', 3, 1);
+    addCreature(state, 'voidbug', 3, 1);
     const withCreature = inspectTile(state, 3, 1);
-    expect(withCreature.title).toBe('Typo');
-    expect(withCreature.lines).toContain('An eraser lies here.');
+    expect(withCreature.title).toBe('Voidbug');
+    expect(withCreature.lines).toContain('A pickaxe lies here.');
   });
 
   it('gives away nothing of what has not been seen, and only the memory of what is out of sight', () => {
     const state = inRoom();
     // Inside the walled alcove: never seen.
-    addCreature(state, 'widow', 17, 5);
+    addCreature(state, 'hollowWolf', 17, 5);
     expect(inspectTile(state, 17, 5)).toEqual({ title: 'Unknown', lines: ['You have not seen this place.'] });
 
     // Seen once, then walked away from: the creature there now is not reported.
@@ -92,7 +92,7 @@ describe('inspectTile', () => {
     expect(far.title).toBe('Floor');
     withLevel(state, testRoom, 1, 1);
     state.level.seen[7 * state.level.width + 21] = true;
-    addCreature(state, 'blot', 21, 7);
+    addCreature(state, 'hollowGiant', 21, 7);
     const remembered = inspectTile(state, 21, 7);
     expect(remembered.title).toBe('Floor');
     expect(remembered.lines).toContain('This is as you remember it; you cannot see it from here.');
@@ -103,10 +103,10 @@ describe('seenHere', () => {
   it('names what lies underfoot, topmost first, and says nothing of a bare floor', () => {
     const state = inRoom();
     expect(seenHere(state)).toBeUndefined();
-    placeItem(state, 'ruler', 1, 1);
-    expect(seenHere(state)).toBe('You see here a ruler.');
-    placeItem(state, 'eraser', 1, 1);
-    expect(seenHere(state)).toBe('You see here: an eraser, a ruler.');
+    placeItem(state, 'shortSword', 1, 1);
+    expect(seenHere(state)).toBe('You see here a short sword.');
+    placeItem(state, 'pickaxe', 1, 1);
+    expect(seenHere(state)).toBe('You see here: a pickaxe, a short sword.');
     expect(getPlayer(state)).toMatchObject({ x: 1, y: 1 });
   });
 });

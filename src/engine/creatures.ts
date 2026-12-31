@@ -17,35 +17,33 @@ export type CreatureKind = {
   accuracy: number;
   evasion: number;
   /**
-   * How it acts. `hunt` comes for the player on sight and wanders otherwise;
-   * `erratic` does the same but moves at random half the time; `still` does
-   * nothing until it is hurt, and hunts from then on.
+   * How it acts. `hunt` comes for the player once it has noticed them and
+   * wanders otherwise; `erratic` does the same but moves at random half the
+   * time; `still` does nothing until it is hurt, and hunts from then on.
    */
   behaviour: 'hunt' | 'erratic' | 'still';
   /** The first level it turns up on. */
   minDepth: number;
-  /** How common it is among the kinds that can turn up. */
+  /** How common it is among the kinds that can turn up. None, for one that is placed by hand. */
   weight: number;
+  /** The experience killing one is worth. */
+  experience: number;
+  /**
+   * The shapes it takes as it is hurt: at each third of its health lost it
+   * becomes the next of these, fighting with that creature's numbers.
+   */
+  shifts?: readonly string[];
 };
 
-/** The player's own numbers, until races and roles give each character theirs. */
-export const playerKind = {
-  hp: 24,
-  speed: 100,
-  damage: [2, 6],
-  accuracy: 2,
-  evasion: 2,
-} as const;
-
 /**
- * The creatures of the void: things of the page itself, belonging to none of
- * the five authors (docs/PLAN.md, "The void").
+ * The creatures of the void: the dead and the emptied (docs/PLAN.md, "The
+ * void"). A hollow thing is another creature the void has left soulless.
  */
 export const creatureKinds = {
-  typo: {
-    name: 'typo',
-    glyph: 't',
-    description: 'A slip of the pen that got loose. It is never quite where it should be.',
+  voidbug: {
+    name: 'voidbug',
+    glyph: 'x',
+    description: 'A skittering scrap of nothing. It is never quite where it was.',
     hp: 3,
     speed: 130,
     damage: [1, 2],
@@ -54,24 +52,26 @@ export const creatureKinds = {
     behaviour: 'erratic',
     minDepth: 1,
     weight: 5,
+    experience: 3,
   },
-  orphan: {
-    name: 'orphan',
-    glyph: 'o',
-    description: 'A line stranded at the foot of a page, slow and hungry for company.',
+  hollowRat: {
+    name: 'hollow rat',
+    glyph: 'r',
+    description: 'What is left of a rat when everything inside it has gone. It still bites.',
     hp: 5,
-    speed: 80,
+    speed: 90,
     damage: [1, 3],
     accuracy: 1,
     evasion: 0,
     behaviour: 'hunt',
     minDepth: 1,
     weight: 5,
+    experience: 4,
   },
-  placeholder: {
-    name: 'placeholder',
-    glyph: 'p',
-    description: 'Text that was only ever meant to hold a space. It will go on holding it unless disturbed.',
+  husk: {
+    name: 'husk',
+    glyph: 'h',
+    description: 'The emptied shell of something, sitting where it stopped. It will go on sitting unless disturbed.',
     hp: 10,
     speed: 100,
     damage: [2, 4],
@@ -80,45 +80,78 @@ export const creatureKinds = {
     behaviour: 'still',
     minDepth: 1,
     weight: 2,
+    experience: 8,
   },
-  widow: {
-    name: 'widow',
-    glyph: 'w',
-    description: 'A last line carried over alone to the top of the next page. It has not forgiven it.',
-    hp: 7,
-    speed: 100,
-    damage: [1, 4],
+  hollowWolf: {
+    name: 'hollow wolf',
+    glyph: 'd',
+    description: 'A wolf with nothing behind its eyes. It hunts because hunting is all that is left of it.',
+    hp: 8,
+    speed: 130,
+    damage: [2, 5],
     accuracy: 2,
     evasion: 1,
     behaviour: 'hunt',
     minDepth: 2,
     weight: 4,
+    experience: 10,
   },
-  blot: {
-    name: 'blot',
-    glyph: 'b',
-    description: 'A spill of ink that never dried. It spreads slowly and is hard to shift.',
-    hp: 16,
-    speed: 60,
-    damage: [2, 6],
-    accuracy: 2,
-    evasion: 0,
-    behaviour: 'hunt',
-    minDepth: 3,
-    weight: 3,
-  },
-  erasure: {
-    name: 'erasure',
-    glyph: 'e',
-    description: 'The place where something was rubbed out, still rubbing.',
+  spectre: {
+    name: 'spectre',
+    glyph: 's',
+    description: 'A shape the colour of the walls, where somebody used to be.',
     hp: 12,
     speed: 110,
     damage: [3, 7],
     accuracy: 3,
-    evasion: 2,
+    evasion: 3,
+    behaviour: 'hunt',
+    minDepth: 4,
+    weight: 3,
+    experience: 20,
+  },
+  hollowGiant: {
+    name: 'hollow giant',
+    glyph: 'H',
+    description: 'A giant worn through like an old coat. It is slow, and it does not need to be fast.',
+    hp: 28,
+    speed: 70,
+    damage: [4, 9],
+    accuracy: 2,
+    evasion: 0,
     behaviour: 'hunt',
     minDepth: 5,
     weight: 2,
+    experience: 40,
+  },
+  hollowKnight: {
+    name: 'hollow knight',
+    glyph: 'K',
+    description: 'A suit of armour still standing its watch, with no one in it. It has had a very long time to practise.',
+    hp: 30,
+    speed: 100,
+    damage: [5, 10],
+    accuracy: 4,
+    evasion: 3,
+    behaviour: 'hunt',
+    minDepth: 6,
+    weight: 2,
+    experience: 60,
+  },
+  atrament: {
+    name: 'Atrament',
+    glyph: '&',
+    description: 'A vast, slow tide of ink that came for what lies here and has not left. It is whatever shape it needs to be.',
+    hp: 70,
+    speed: 100,
+    damage: [4, 9],
+    accuracy: 3,
+    evasion: 1,
+    behaviour: 'hunt',
+    minDepth: 99,
+    weight: 0,
+    experience: 300,
+    shifts: ['hollowWolf', 'hollowGiant'],
   },
 } as const satisfies Record<string, CreatureKind>;
 
@@ -131,6 +164,3 @@ const isCreatureId = (kind: string): kind is CreatureId => kind in creatureKinds
 /** The row for a kind of creature, or nothing if the name is not one (the player's is not). */
 export const creatureKind = (kind: string): CreatureKind | undefined =>
   (isCreatureId(kind) ? creatureKinds[kind] : undefined);
-
-/** The numbers an actor fights with, whoever it is. */
-export const combatKind = (kind: string) => creatureKind(kind) ?? playerKind;

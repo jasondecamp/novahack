@@ -1,0 +1,74 @@
+@use '../../styles/tokens';
+
+.sheet {
+  display: flex;
+  flex-direction: column;
+  gap: tokens.$space-xs;
+  padding: tokens.$space-m;
+  border: 1px solid tokens.$color-rule;
+  border-radius: tokens.$radius;
+  font-family: tokens.$font-map;
+  font-size: tokens.$font-size-s;
+}
+
+.heading {
+  margin: 0;
+  font-size: tokens.$font-size-m;
+  font-weight: 400;
+}
+
+.subheading {
+  margin: tokens.$space-s 0 0;
+  color: tokens.$color-ink-muted;
+  font-size: tokens.$font-size-s;
+  font-weight: 400;
+}
+
+.line {
+  margin: 0;
+}
+
+.health {
+  display: flex;
+  flex-direction: column;
+  gap: tokens.$space-xs;
+}
+
+.meter {
+  width: 100%;
+  height: tokens.$space-s;
+}
+
+.toggle {
+  align-self: flex-start;
+  font-family: tokens.$font-map;
+  font-size: tokens.$font-size-s;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: tokens.$space-xs;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: tokens.$space-s;
+}
+
+.name {
+  flex: 1;
+}
+
+.attribute {
+  text-transform: capitalize;
+}
+
+.progress {
+  width: 48px;
+  height: tokens.$space-xs;
+}

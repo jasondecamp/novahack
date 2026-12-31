@@ -58,13 +58,24 @@ const rollTier = (rng: RngState, depth: number) => {
 };
 
 /**
- * Scatters things over a newly made level. What it holds follows from the
- * seed and the depth alone. Ids are counted up from `firstId`.
+ * Scatters things over a newly made level. Where they lie follows from the
+ * seed and the depth; what they are is tilted by the player's role, so two
+ * roles on one seed walk the same halls and find different things. Ids are
+ * counted up from `firstId`.
  */
-export const stockLevel = (seed: number, depth: number, level: Level, firstId: number): Item[] => {
+export const stockLevel = (
+  seed: number,
+  depth: number,
+  level: Level,
+  firstId: number,
+  favours: Record<string, number> = {},
+): Item[] => {
   const rng = createStream(seed, `items:${depth}`);
-  const kinds = itemIds.filter((id) => itemKinds[id].minDepth <= depth);
-  const total = kinds.reduce((sum, id) => sum + itemKinds[id].weight, 0);
+  const kinds = itemIds.filter((id) => itemKinds[id].weight > 0 && itemKinds[id].minDepth <= depth);
+  // A role tilts what turns up toward its own kind of thing. Weights are
+  // counted in tenths so that the sums stay whole.
+  const weightOf = (id: ItemId) => Math.round(itemKinds[id].weight * (favours[itemKinds[id].class] ?? 1) * 10);
+  const total = kinds.reduce((sum, id) => sum + weightOf(id), 0);
 
   const open: number[] = [];
   for (let y = 0; y < level.height; y += 1) {
@@ -77,7 +88,7 @@ export const stockLevel = (seed: number, depth: number, level: Level, firstId: n
   for (let made = 0; made < itemCount(depth) && open.length > 0; made += 1) {
     let roll = randomInt(rng, 0, total);
     const kind: ItemId | undefined = kinds.find((id) => {
-      roll -= itemKinds[id].weight;
+      roll -= weightOf(id);
       return roll < 0;
     });
     const tile = open[randomInt(rng, 0, open.length)];

@@ -28,13 +28,13 @@ describe('renderText', () => {
 
   it('lays the whole level bare once the run is over, all of it faint but where the player fell', () => {
     const state = withLevel(createGame({ seed: 1 }), testRoom, 2, 1);
-    addCreature(state, 'widow', 17, 5);
-    placeItem(state, 'ruler', 21, 8);
+    addCreature(state, 'hollowWolf', 17, 5);
+    placeItem(state, 'shortSword', 21, 8);
     expect(renderText(state)[5]?.charAt(17)).toBe(' ');
 
-    state.over = { killedBy: 'widow' };
+    state.over = { outcome: 'died', killedBy: 'hollowWolf' };
     const rows = renderText(state);
-    expect(rows[5]?.charAt(17)).toBe('w');
+    expect(rows[5]?.charAt(17)).toBe('d');
     expect(rows[8]?.charAt(21)).toBe(')');
     expect(rows.join('')).not.toContain(' ');
     const lit = rows.flatMap((_, y) => renderRuns(state, y).filter((run) => run.lit));

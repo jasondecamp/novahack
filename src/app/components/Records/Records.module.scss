@@ -1,0 +1,47 @@
+@use '../../styles/tokens';
+
+.records {
+  display: flex;
+  flex-direction: column;
+  gap: tokens.$space-s;
+  font-size: tokens.$font-size-s;
+}
+
+.heading {
+  margin: 0;
+  color: tokens.$color-ink-muted;
+  font-family: tokens.$font-map;
+  font-size: tokens.$font-size-s;
+  font-weight: 400;
+}
+
+.empty {
+  margin: 0;
+  color: tokens.$color-ink-faint;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: tokens.$space-xs;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.record {
+  display: flex;
+  flex-wrap: wrap;
+  gap: tokens.$space-s;
+}
+
+.who {
+  font-family: tokens.$font-map;
+}
+
+.mark {
+  padding: 0 tokens.$space-xs;
+  border: 1px solid tokens.$color-ink;
+  border-radius: tokens.$radius;
+  font-family: tokens.$font-map;
+}

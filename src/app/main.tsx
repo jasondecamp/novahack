@@ -1,12 +1,8 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { GameOptions, GameState } from '../engine';
 import { App } from './components/App/App';
 import { takeSavedGame } from './savedGame';
 import './styles/global.scss';
-
-// The shell may use ambient randomness; the engine never does.
-const newSeed = () => Math.floor(Math.random() * 2 ** 32);
 
 const wholeNumber = (name: string) => {
   const value = new URLSearchParams(window.location.search).get(name);
@@ -14,21 +10,18 @@ const wholeNumber = (name: string) => {
   return Number.isInteger(number) && number >= 0 ? number : undefined;
 };
 
-// ?seed=<number> starts that game afresh, and ?depth=<number> starts it on a
-// deeper, larger level. Without a seed, the saved run is carried on if there
-// is one, and a new one started if not.
-const openingGame = (): GameOptions | GameState => {
-  const seed = wholeNumber('seed');
-  const depth = wholeNumber('depth');
-  if (seed != null || depth != null) return { seed: seed ?? newSeed(), depth };
-  return takeSavedGame() ?? { seed: newSeed() };
-};
+// ?seed=<number> makes the next new game that one, and ?depth=<number> starts
+// it on a deeper, larger level. Without either, the saved run is carried on
+// if there is one. The shell may use ambient randomness; the engine never does.
+const seed = wholeNumber('seed');
+const depth = wholeNumber('depth');
+const game = seed == null && depth == null ? takeSavedGame() : undefined;
 
 const root = document.getElementById('root');
 if (root != null) {
   createRoot(root).render(
     <StrictMode>
-      <App game={openingGame()} newSeed={newSeed} />
+      <App game={game} seed={seed} depth={depth} random={Math.random} />
     </StrictMode>,
   );
 }

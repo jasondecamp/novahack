@@ -7,13 +7,13 @@ import { runGame, simulate, summarise } from './simulate';
 describe('the scripted player', () => {
   it('attacks a creature beside it', () => {
     const state = withLevel(createGame({ seed: 1 }), testRoom, 1, 1);
-    addCreature(state, 'orphan', 2, 2);
+    addCreature(state, 'hollowRat', 2, 2);
     expect(chooseCommand(state)).toEqual({ type: 'move', dx: 1, dy: 1 });
   });
 
   it('goes to fight a creature it can see, even one that will not come to it', () => {
     const state = withLevel(createGame({ seed: 1 }), testRoom, 1, 1);
-    const placeholder = addCreature(state, 'placeholder', 5, 1);
+    const placeholder = addCreature(state, 'husk', 5, 1);
     for (let turn = 0; turn < 3; turn += 1) step(state, chooseCommand(state));
     expect(getPlayer(state)).toMatchObject({ x: 4, y: 1 });
     expect(chooseCommand(state)).toEqual({ type: 'move', dx: 1, dy: 0 });
@@ -70,20 +70,21 @@ describe('simulate', () => {
   it('sums up how the games went', () => {
     const run = { seed: 1, commands: 10, time: 1000, kills: 2 };
     const summary = summarise([
-      { ...run, outcome: 'died', depth: 3, killedBy: 'blot' },
-      { ...run, outcome: 'died', depth: 3, killedBy: 'blot' },
-      { ...run, outcome: 'died', depth: 5, killedBy: 'typo' },
+      { ...run, outcome: 'died', depth: 3, killedBy: 'hollowGiant' },
+      { ...run, outcome: 'died', depth: 3, killedBy: 'hollowGiant' },
+      { ...run, outcome: 'died', depth: 5, killedBy: 'voidbug' },
       { ...run, outcome: 'reachedGoal', depth: 10, killedBy: undefined, kills: 6 },
     ]);
     expect(summary).toEqual({
       games: 4,
       died: 3,
+      won: 0,
       reachedGoal: 1,
       ranOut: 0,
       medianDepth: 5,
       meanKills: 3,
       deathsByDepth: { 3: 2, 5: 1 },
-      killers: [['blot', 2], ['typo', 1]],
+      killers: [['hollow giant', 2], ['voidbug', 1]],
     });
   });
 });
