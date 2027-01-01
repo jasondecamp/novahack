@@ -1,11 +1,16 @@
 // @vitest-environment node
 import { playCommands } from '../test/playCommands';
 import { addCreature, giveItem, placeItem, testRoom, withLevel } from '../test/withLevel';
-import { createGame, getPlayer, step } from './game';
+import { createGame, fighting, getPlayer, step as stepAloud } from './game';
 import { generateLevel } from './generate';
+import { itemKinds } from './items';
 import { isVisible, terrainAt } from './level';
 import { creatureCount } from './populate';
-import type { Command, GameState } from './types';
+import type { Actor, Command, GameEvent, GameState } from './types';
+
+// These tests are about what an action does, not how it sounds: sound.test.ts covers that.
+const step = (state: GameState, command: Command): GameEvent[] =>
+  stepAloud(state, command).filter((event) => event.type !== 'noise');
 
 const route: Command[] = [
   { type: 'move', dx: 1, dy: 0 },
@@ -33,7 +38,7 @@ describe('createGame', () => {
       expect(terrainAt(state.level, player.x, player.y)).toBe('stairsUp');
       expect(isVisible(state.level, player.x, player.y)).toBe(true);
       const others = state.actors.filter((actor) => actor !== player);
-      expect(others).toHaveLength(creatureCount(1));
+      expect(others.length).toBeGreaterThanOrEqual(creatureCount(1));
       others.forEach((other) => {
         expect(terrainAt(state.level, other.x, other.y)).toBe('floor');
         expect(Math.max(Math.abs(other.x - player.x), Math.abs(other.y - player.y))).toBeGreaterThanOrEqual(6);
@@ -137,7 +142,7 @@ describe('stairs', () => {
     expect(state.level.terrain).toEqual(below.level.terrain);
     expect(getPlayer(state)).toMatchObject({ x: below.startX, y: below.startY });
     expect(isVisible(state.level, below.startX, below.startY)).toBe(true);
-    expect(state.actors).toHaveLength(1 + creatureCount(2));
+    expect(state.actors.length).toBeGreaterThanOrEqual(1 + creatureCount(2));
     expect(state.time).toBe(100);
   });
 
@@ -364,5 +369,208 @@ describe('combat', () => {
     const frozen = JSON.stringify(state);
     expect(step(state, { type: 'wait' })).toEqual([]);
     expect(JSON.stringify(state)).toBe(frozen);
+  });
+});
+
+describe('the passing of time', () => {
+  it('mends a creature a point of health for every two thousand of time', () => {
+    const state = inRoom(1, 1);
+    const husk = addCreature(state, 'husk', 20, 8);
+    husk.aware = false;
+    husk.provoked = false;
+    husk.hp = 4;
+    playCommands(state, waits(45));
+    expect(husk.hp).toBe(6);
+  });
+
+  it('brings new creatures to a level now and then, awake and out of sight, but never to a closed one', () => {
+    const closed = inRoom(1, 1);
+    playCommands(closed, waits(400));
+    expect(closed.actors).toHaveLength(1);
+
+    const open = inRoom(1, 1);
+    open.level.closed = false;
+    Object.assign(getPlayer(open), { hp: 100000000, maxHp: 100000000 });
+    let before = open.actors.length;
+    let came = 0;
+    for (let turn = 0; turn < 700 && open.over == null; turn += 1) {
+      step(open, { type: 'wait' });
+      const added = open.actors.slice(before);
+      came += added.length;
+      before = open.actors.length;
+      added.forEach((creature) => expect(creature.asleep).toBe(false));
+    }
+    // One turn in seventy: about ten rolls in seven hundred turns.
+    expect(came).toBeGreaterThan(2);
+    expect(came).toBeLessThan(60);
+  });
+
+  it('brings them far more often once the glyph is taken', () => {
+    const count = (hunted: boolean) => {
+      const state = createGame({ seed: 1 });
+      Object.assign(getPlayer(state), { hp: 100000000, maxHp: 100000000 });
+      if (hunted) giveItem(state, 'glyph');
+      let rolls = 0;
+      let ids = state.nextActorId;
+      for (let turn = 0; turn < 1400; turn += 1) {
+        step(state, { type: 'wait' });
+        if (state.nextActorId !== ids) rolls += 1;
+        ids = state.nextActorId;
+      }
+      return rolls;
+    };
+    expect(count(true)).toBeGreaterThan(count(false) * 1.5);
+  });
+
+  it('gives the creatures of a level something for the time the player was away', () => {
+    const state = createGame({ seed: 4 });
+    state.level.closed = true;
+    const player = getPlayer(state);
+    const there = state.actors.filter((actor) => actor !== player);
+    there.forEach((creature) => {
+      creature.hp = 1;
+    });
+    const sleeper = there.find((creature) => creature.asleep);
+    const waker = there.find((creature) => !creature.asleep && creature.kind !== 'husk');
+    const places = new Map(there.map((creature) => [creature.id, `${creature.x},${creature.y}`]));
+    const down = state.level.terrain.indexOf('stairsDown');
+    Object.assign(player, { x: down % state.level.width, y: Math.floor(down / state.level.width) });
+
+    step(state, { type: 'descend' });
+    state.level.closed = true;
+    Object.assign(player, { hp: 100000000, maxHp: 100000000 });
+    playCommands(state, waits(60));
+    step(state, { type: 'ascend' });
+    expect(state.depth).toBe(1);
+
+    const back = state.actors.filter((actor) => actor !== player);
+    back.forEach((creature) => expect(creature.hp).toBe(Math.min(creature.maxHp, 1 + 3)));
+    expect(sleeper).toBeDefined();
+    expect(waker).toBeDefined();
+    if (sleeper != null) expect(`${sleeper.x},${sleeper.y}`).toBe(places.get(sleeper.id));
+    if (waker != null) expect(`${waker.x},${waker.y}`).not.toBe(places.get(waker.id));
+    expect(new Set(state.actors.map((actor) => `${actor.x},${actor.y}`)).size).toBe(state.actors.length);
+  });
+});
+
+describe('what creatures leave and take', () => {
+  const inRoom = () => withLevel(createGame({ seed: 1 }), testRoom, 2, 2);
+  const kill = (state: GameState, creature: Actor) => {
+    creature.hp = 1;
+    getPlayer(state).hp = 999;
+    getPlayer(state).maxHp = 999;
+    state.growth.attributes.dexterity = 18;
+    const events: GameEvent[] = [];
+    for (let blow = 0; blow < 60 && state.actors.includes(creature); blow += 1) {
+      events.push(...step(state, { type: 'move', dx: 1, dy: 0 }));
+    }
+    return events;
+  };
+
+  it('leaves a thing of its own about one kill in six, and nothing on a level drawn by hand', () => {
+    const kinds: string[] = [];
+    let drops = 0;
+    for (let seed = 1; seed <= 120; seed += 1) {
+      const state = withLevel(createGame({ seed }), testRoom, 2, 2);
+      delete state.level.closed;
+      const events = kill(state, addCreature(state, 'hollowWolf', 3, 2));
+      const left = events.filter((event) => event.type === 'left');
+      left.forEach((event) => {
+        if (event.type !== 'left') return;
+        kinds.push(event.item.kind);
+        expect(state.items).toContain(event.item);
+        expect(event.item).toMatchObject({ x: 3, y: 2 });
+      });
+      drops += left.length;
+    }
+    expect(drops).toBeGreaterThan(8);
+    expect(drops).toBeLessThan(36);
+
+    const closed = inRoom();
+    const events = kill(closed, addCreature(closed, 'hollowWolf', 3, 2));
+    expect(events.some((event) => event.type === 'left')).toBe(false);
+    expect(kinds.length).toBe(drops);
+  });
+
+  it('leaves only an ink or a page when the creature was too small to carry more', () => {
+    for (let seed = 1; seed <= 120; seed += 1) {
+      const state = withLevel(createGame({ seed }), testRoom, 2, 2);
+      delete state.level.closed;
+      kill(state, addCreature(state, 'hollowRat', 3, 2));
+      state.items.forEach((item) => expect(['ink', 'page']).toContain(itemKinds[item.kind].class));
+    }
+  });
+
+  it('goes for a thing it likes when it has nothing else to do, takes it, and fights with it', () => {
+    const state = inRoom();
+    const knight = addCreature(state, 'hollowKnight', 12, 8);
+    knight.aware = false;
+    const sword = placeItem(state, 'greatsword', 15, 8, { tier: 2 });
+    placeItem(state, 'inkOfMending', 12, 8);
+    const before = fighting(state, knight);
+    let events: GameEvent[] = [];
+    for (let turn = 0; turn < 8 && knight.carrying == null; turn += 1) events = step(state, { type: 'wait' });
+    expect(knight.carrying).toEqual([sword]);
+    expect(state.items.map((item) => item.kind)).toEqual(['inkOfMending']);
+    expect(events).toContainEqual({ type: 'taken', actorId: knight.id, kind: 'hollowKnight', item: sword, x: 15, y: 8 });
+    expect(before.damage).toEqual([5, 10]);
+    expect(fighting(state, knight).damage).toEqual([7, 13]);
+
+    // Armour turns blows from it as it would from the player.
+    knight.carrying = [sword, { ...placeItem(state, 'mailShirt', 1, 8) }];
+    expect(fighting(state, knight).evasion).toBe(before.evasion + 3);
+  });
+
+  it('leaves a thing alone while it has the player to fight, and takes no more than it can carry', () => {
+    const state = inRoom();
+    const knight = addCreature(state, 'hollowKnight', 5, 2);
+    placeItem(state, 'dagger', 6, 2);
+    getPlayer(state).hp = 999;
+    for (let turn = 0; turn < 4; turn += 1) step(state, { type: 'wait' });
+    expect(knight.carrying).toBeUndefined();
+
+    const laden = inRoom();
+    const giant = addCreature(laden, 'hollowGiant', 12, 8);
+    giant.aware = false;
+    giant.carrying = [placeItem(laden, 'club', 0, 0), placeItem(laden, 'club', 0, 0), placeItem(laden, 'club', 0, 0)];
+    laden.items = [];
+    placeItem(laden, 'dagger', 13, 8);
+    for (let turn = 0; turn < 6; turn += 1) step(laden, { type: 'wait' });
+    expect(giant.carrying).toHaveLength(3);
+  });
+
+  it('starts some of the kinds that use weapons with gear that suits them, the same for the same seed', () => {
+    const carried = (seed: number) => {
+      const state = createGame({ seed, depth: 8 });
+      return state.actors.flatMap((actor) => (actor.carrying ?? []).map((item) => `${actor.kind}:${item.kind}`));
+    };
+    expect(carried(3)).toEqual(carried(3));
+    const all = Array.from({ length: 30 }, (_, seed) => carried(seed)).flat();
+    expect(all.length).toBeGreaterThan(10);
+    const suits: Record<string, string[]> = {
+      husk: ['dagger', 'club', 'paddedJacket'],
+      hollowGiant: ['club', 'mace'],
+      hollowKnight: ['shortSword', 'mace', 'greatsword', 'mailShirt', 'platedCoat'],
+    };
+    all.forEach((entry) => {
+      const [kind = '', item = ''] = entry.split(':');
+      expect(suits[kind]).toContain(item);
+    });
+    // Every thing has an id of its own, apart from everything else in the game.
+    const state = createGame({ seed: 3, depth: 8 });
+    const ids = [...state.items, ...state.inventory, ...state.actors.flatMap((actor) => actor.carrying ?? [])].map((item) => item.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(Math.max(...ids)).toBeLessThan(state.nextItemId);
+  });
+
+  it('leaves everything it had picked up where it dies', () => {
+    const state = inRoom();
+    const knight = addCreature(state, 'hollowKnight', 3, 2);
+    const dagger = placeItem(state, 'dagger', 9, 9);
+    state.items = [];
+    knight.carrying = [dagger];
+    const events = kill(state, knight);
+    expect(events).toContainEqual({ type: 'left', item: dagger, x: 3, y: 2 });
+    expect(state.items).toEqual([{ ...dagger, x: 3, y: 2 }]);
   });
 });

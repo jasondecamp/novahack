@@ -23,7 +23,8 @@ export const createLevel = (width: number, height: number): Level => {
 
 /**
  * Builds a level from rows of `#`, `.`, `>`, and `<`. The edge of a level and its
- * stairs are among the things that can never be destroyed.
+ * stairs are among the things that can never be destroyed. A level drawn by
+ * hand is closed: it holds what it is given and nothing more comes to it.
  */
 export const parseLevel = (rows: readonly string[]): Level => {
   const level = createLevel(rows[0]?.length ?? 0, rows.length);
@@ -35,6 +36,7 @@ export const parseLevel = (rows: readonly string[]): Level => {
       setTerrain(level, x, y, tile);
     }
   });
+  level.closed = true;
   return level;
 };
 

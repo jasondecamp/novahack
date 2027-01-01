@@ -1,9 +1,11 @@
-import { creatureKind, describeItem, itemKinds, rankNames, skills } from '../engine';
+import { creatureKind, describeItem, isVisible, itemKinds, rankNames, skills } from '../engine';
 import type { GameEvent, GameState } from '../engine';
 
 const nameOf = (kind: string) => creatureKind(kind)?.name ?? 'something';
 
 const nothingHappens = 'Nothing seems to happen.';
+
+const withArticle = (name: string) => `${/^[aeiou]/i.test(name) ? 'an' : 'a'} ${name}`;
 
 /**
  * What the message log says about an event, or nothing if it needs no words.
@@ -75,6 +77,19 @@ export const describeEvent = (event: GameEvent, state: GameState): string | unde
         : `You take off the ${describeItem(event.item, lore)}.`;
     case 'stuck':
       return `The ${describeItem(event.item, lore)} will not come away. It is cursed.`;
+    case 'bound':
+      return event.slot === 'weapon'
+        ? `The ${describeItem(event.item, lore)} fuses to your hand. It is cursed, and will not be put down.`
+        : `The ${describeItem(event.item, lore)} fuses to you. It is cursed, and will not come off.`;
+    // What a creature does out of sight, the player doesn't hear about.
+    case 'taken':
+      return isVisible(state.level, event.x, event.y)
+        ? `The ${nameOf(event.kind)} picks up ${withArticle(describeItem(event.item, lore))}.`
+        : undefined;
+    case 'left':
+      return isVisible(state.level, event.x, event.y)
+        ? `It leaves ${withArticle(describeItem(event.item, lore))}.`
+        : undefined;
     case 'identified':
       return `That was ${/^[aeiou]/.test(itemKinds[event.kind].name) ? 'an' : 'a'} ${itemKinds[event.kind].name}.`;
     case 'whisked':

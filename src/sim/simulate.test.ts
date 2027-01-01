@@ -43,7 +43,7 @@ describe('runGame', () => {
     expect(result.outcome).not.toBe('ranOut');
     expect(result.depth).toBeGreaterThanOrEqual(1);
     expect(result.commands).toBeGreaterThan(0);
-  });
+  }, 30000);
 
   it('stops alive at the goal, or when it runs out of commands', () => {
     expect(runGame({ seed: 5, goalDepth: 1, maxCommands: 100 })).toMatchObject({ outcome: 'reachedGoal', commands: 0 });

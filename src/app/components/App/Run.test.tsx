@@ -104,6 +104,68 @@ describe('making a character', () => {
 describe('the character sheet', () => {
   beforeEach(() => window.localStorage.clear());
 
+  it('shows what the player fights with, as changed by what they hold and wear', () => {
+    const bare = withLevel(createGame({ seed: 5 }), testRoom, 1, 1);
+    const { unmount } = render(<App game={bare} random={sequence(0)} />);
+    expect(sheet()).toHaveTextContent(/Damage\s*1 to 4/);
+    expect(sheet()).toHaveTextContent(/Accuracy\s*2/);
+    expect(sheet()).toHaveTextContent(/Defence\s*2/);
+    unmount();
+
+    const armed = withLevel(createGame({ seed: 5 }), testRoom, 1, 1);
+    armed.equipped = { weapon: giveItem(armed, 'mace').id, armour: giveItem(armed, 'mailShirt', { tier: 1 }).id };
+    render(<App game={armed} random={sequence(0)} />);
+    expect(sheet()).toHaveTextContent(/Damage\s*3 to 9/);
+    // A weapon in unskilled hands is clumsy.
+    expect(sheet()).toHaveTextContent(/Accuracy\s*0/);
+    expect(sheet()).toHaveTextContent(/Defence\s*6/);
+  });
+
+  it('does not call a skill point spendable while no skill has been used enough', async () => {
+    const user = userEvent.setup();
+    const state = withLevel(createGame({ seed: 5 }), testRoom, 1, 1);
+    state.growth.skillPoints = 2;
+    state.growth.skills.armour = 3;
+    render(<App game={state} random={sequence(0)} />);
+    expect(within(sheet()).getByRole('button', { name: 'Details' })).toBeInTheDocument();
+    await openDetails(user);
+    expect(sheet()).toHaveTextContent('Skills (2 points kept: no skill is ready yet)');
+    // A skill at its cap says so in a word, in the room its bar would take.
+    expect(within(sheet()).getByTitle('As far as your role takes this skill.')).toHaveTextContent('most');
+    expect(sheet()).not.toHaveTextContent('as far as it goes');
+  });
+
+  it('lists what is in use above the rest, and counts like things under one letter', () => {
+    const state = withLevel(createGame({ seed: 5 }), testRoom, 1, 1);
+    giveItem(state, 'blastingCharge');
+    state.equipped = { weapon: giveItem(state, 'mace').id };
+    giveItem(state, 'blastingCharge');
+    giveItem(state, 'blastingCharge');
+    render(<App game={state} random={sequence(0)} />);
+    const inventory = screen.getByRole('region', { name: 'Inventory' });
+    const headings = within(inventory).getAllByRole('heading').map((heading) => heading.textContent);
+    expect(headings).toEqual(['In use', 'Carrying']);
+    const rows = within(inventory).getAllByRole('listitem').map((row) => row.textContent);
+    expect(rows).toEqual(['bmace (in hand)', 'a3 × blasting charge']);
+  });
+
+  it('says so when a cursed thing is taken up, and when a creature dies and leaves something', async () => {
+    const user = userEvent.setup();
+    const state = withLevel(createGame({ seed: 5 }), testRoom, 1, 1);
+    giveItem(state, 'mace', { blessing: 'cursed' });
+    const knight = addCreature(state, 'hollowKnight', 2, 1);
+    knight.hp = 1;
+    knight.carrying = [{ id: 900, kind: 'dagger', tier: 0, blessing: 'uncursed', x: 0, y: 0 }];
+    getPlayer(state).hp = 999;
+    state.growth.attributes.dexterity = 18;
+    render(<App game={state} random={sequence(0)} />);
+    map().focus();
+    await user.keyboard('wa');
+    expect(screen.getByText(/The mace fuses to your hand\. It is cursed/)).toBeInTheDocument();
+    for (let blow = 0; blow < 40 && state.actors.includes(knight); blow += 1) await user.keyboard('{ArrowRight}');
+    expect(screen.getByText('It leaves a dagger.')).toBeInTheDocument();
+  });
+
   it('offers points to spend only when there are points, and spends them', async () => {
     const user = userEvent.setup();
     const state = withLevel(createGame({ seed: 5 }), testRoom, 1, 1);

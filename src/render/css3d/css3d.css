@@ -10,6 +10,24 @@
   --nh-wall-side: #d8d2c2;
   --nh-wall-remembered: #ebe7da;
 
+  /* What things are drawn in: the colour of an ink, or of what a thing is made of. */
+  --nh-thing-sepia: #8a5a2b;
+  --nh-thing-violet: #7a3fb0;
+  --nh-thing-crimson: #b3122e;
+  --nh-thing-verdigris: #178a6c;
+  --nh-thing-indigo: #2d3aa8;
+  --nh-thing-oak-gall: #6b6a1f;
+  --nh-thing-lampblack: #3a3a3a;
+  --nh-thing-vermilion: #e0461f;
+  --nh-thing-iron: #3f6f8f;
+  --nh-thing-wood: #7a5230;
+  --nh-thing-leather: #a0641a;
+  --nh-thing-cloth: #5f7a2e;
+  --nh-thing-glass: #4a7f86;
+  --nh-thing-paper: #8a7f5c;
+  --nh-thing-powder: #c2410c;
+  --nh-thing-gold: #a07800;
+
   position: relative;
   overflow: hidden;
   background: var(--nh-paper);
@@ -17,6 +35,10 @@
   perspective: 1600px;
   perspective-origin: 50% 40%;
   white-space: pre;
+  /* Every glyph is a tile. The map's font would otherwise join runs such as
+     ## and .. into single shapes narrower than the tiles they stand for. */
+  font-variant-ligatures: none;
+  font-feature-settings: 'liga' 0, 'calt' 0;
 }
 
 .nh-stage.nh-dark {
@@ -27,6 +49,22 @@
   --nh-wall-face: #201f26;
   --nh-wall-side: #25242c;
   --nh-wall-remembered: #1e1d23;
+  --nh-thing-sepia: #c79a63;
+  --nh-thing-violet: #b78ae6;
+  --nh-thing-crimson: #ef5a72;
+  --nh-thing-verdigris: #5fd0b0;
+  --nh-thing-indigo: #8794f0;
+  --nh-thing-oak-gall: #b5b35a;
+  --nh-thing-lampblack: #9a98a4;
+  --nh-thing-vermilion: #ff7a4d;
+  --nh-thing-iron: #8fb4cc;
+  --nh-thing-wood: #b98c5e;
+  --nh-thing-leather: #d9984a;
+  --nh-thing-cloth: #a9b872;
+  --nh-thing-glass: #8cc7cf;
+  --nh-thing-paper: #d8d2bd;
+  --nh-thing-powder: #fb8b4b;
+  --nh-thing-gold: #f2c94c;
 }
 
 .nh-world {
@@ -44,6 +82,8 @@
 .nh-side,
 .nh-cursor,
 .nh-actor,
+.nh-fallen,
+.nh-thing,
 .nh-ring {
   position: absolute;
   left: 0;
@@ -165,17 +205,138 @@
   display: none;
 }
 
+/* Type that marks a stretch of the level out: the stairs are set heavy. */
+.nh-w700 { font-weight: 700; }
+
+/* A thing floats over the tile it lies on, the size of a creature, bobbing
+   gently about the height a creature stands at. Its weight is its quality and its colour what it is made
+   of. It gives way entirely to whoever stands on its tile, and one that is
+   only remembered is washed out. */
+.nh-thing {
+  text-align: center;
+  transform-origin: 50% 100%;
+  pointer-events: none;
+  transition-duration: 0.2s;
+  transition-property: opacity;
+}
+
+.nh-thing.nh-covered {
+  opacity: 0;
+}
+
+.nh-thing.nh-remembered {
+  filter: saturate(0.35) opacity(0.55);
+}
+
+.nh-float {
+  display: inline-block;
+  animation-name: nh-bob;
+  animation-duration: 2.6s;
+  animation-timing-function: ease-in-out;
+  animation-direction: alternate;
+  animation-iteration-count: infinite;
+}
+
+@keyframes nh-bob {
+  from { translate: 0 0.08em; }
+  to { translate: 0 -0.08em; }
+}
+
+/* The one thing in the void that glows. */
+
+.nh-glow {
+  font-weight: 800;
+  text-shadow: 0 0 0.3em currentColor, 0 0 0.8em currentColor;
+  animation-name: nh-glow;
+  animation-duration: 2.4s;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+@keyframes nh-glow {
+  0%, 100% { text-shadow: 0 0 0.2em currentColor; }
+  50% { text-shadow: 0 0 0.4em currentColor, 0 0 1em currentColor; }
+}
+
 /* An actor is a letter standing on its tile, turned to face the camera. */
 .nh-actor {
   text-align: center;
   transform-origin: 50% 100%;
-  transition-duration: 0.1s;
-  transition-property: transform;
+  transition-duration: 0.1s, 0.4s, 0.4s;
+  transition-property: transform, font-weight, -webkit-text-stroke-width;
   transition-timing-function: ease-out;
 }
 
+/* Asleep: drained of colour until it wakes. A filter, so that it does the
+   same to a letter of any colour. */
+.nh-asleep {
+  filter: saturate(0.15) opacity(0.45);
+}
+
+/* The hollow: an outline with nothing inside. */
+.nh-hollow {
+  -webkit-text-fill-color: transparent;
+  -webkit-text-stroke-color: currentColor;
+}
+
+/* The spectral come and go. */
+.nh-spectral {
+  animation-name: nh-waver;
+  animation-duration: 2.8s;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+@keyframes nh-waver {
+  0%, 100% { opacity: 0.85; }
+  50% { opacity: 0.3; }
+}
+
+/* A thing of ink spreads past the edges of its letter. */
+.nh-ink {
+  text-shadow: 0 0 0.12em currentColor, 0.04em 0.06em 0.1em currentColor;
+}
+
+/* A blow that lands. The shake is of the letter within its place, so it
+   doesn't disturb where the actor stands. */
+.nh-struck {
+  animation-name: nh-struck;
+  animation-duration: 0.22s;
+  animation-timing-function: ease-out;
+}
+
+.nh-struck.nh-spectral {
+  animation-name: nh-struck, nh-waver;
+  animation-duration: 0.22s, 2.8s;
+  animation-iteration-count: 1, infinite;
+}
+
+@keyframes nh-struck {
+  0% { translate: 0 0; filter: brightness(2.2); }
+  25% { translate: 0.12em 0; }
+  50% { translate: -0.1em 0; }
+  75% { translate: 0.05em 0; }
+  100% { translate: 0 0; filter: none; }
+}
+
+/* A change of shape. The letter sinks flat into the floor it stands on and
+   the new one rises out of the same spot; the view swaps them at the halfway
+   point, when there is nothing to read. It outranks the shake of a blow,
+   since it is usually a blow that brings it on. */
+.nh-actor.nh-morph {
+  animation-name: nh-morph;
+  animation-duration: 0.5s;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: 1;
+}
+
+@keyframes nh-morph {
+  0% { scale: 1 1; filter: none; }
+  50% { scale: 1.7 0.04; filter: blur(0.06em) brightness(1.8); }
+  100% { scale: 1 1; filter: none; }
+}
+
 .nh-player {
-  font-weight: 700;
   -webkit-text-stroke-width: 0.09em;
   paint-order: stroke fill;
 }
@@ -198,6 +359,7 @@
 }
 
 .nh-burst,
+.nh-fallen,
 .nh-grave {
   position: absolute;
   left: 0;
@@ -220,6 +382,21 @@
   animation-duration: 0.5s;
   animation-delay: 1.15s;
   animation-timing-function: ease-out;
+}
+
+/* A creature goes faster, and without the spin: it shrinks and bursts. */
+.nh-fallen .nh-dying {
+  animation-name: nh-shrink-out;
+  animation-duration: 0.25s;
+}
+
+@keyframes nh-shrink-out {
+  to { transform: scale(0); }
+}
+
+.nh-burst.nh-quick i {
+  animation-duration: 0.4s;
+  animation-delay: 0.2s;
 }
 
 @keyframes nh-burst {
@@ -309,8 +486,21 @@
   .nh-revealed,
   .nh-faint,
   .nh-burst i,
-  .nh-grave {
+  .nh-grave,
+  .nh-glow,
+  .nh-float,
+  .nh-spectral,
+  .nh-struck,
+  .nh-actor.nh-morph {
     animation-name: none;
+  }
+
+  .nh-thing {
+    transition-duration: 0s;
+  }
+
+  .nh-actor {
+    transition-duration: 0s;
   }
 
   .nh-dying {

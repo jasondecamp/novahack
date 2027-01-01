@@ -1,5 +1,5 @@
 import { terrainAt } from '../../engine';
-import { itemGlyphAt, knowledgeOf } from '../text/renderText';
+import { knowledgeOf } from '../text/renderText';
 import type { GameState } from '../../engine';
 
 /**
@@ -12,9 +12,15 @@ export type Layer = 'floor' | 'top' | 'face';
  * A stretch of a row that is all of one kind: blank, in sight, or
  * remembered. Once the run is over there are two more, both as faint as a
  * memory: `dimmed` was in sight when the player died, and `revealed` is what
- * they never found. `x` is the column the stretch starts at.
+ * they never found. `x` is the column the stretch starts at. `mark` names
+ * what sets the stretch's type apart, if anything: a weight (`w700`).
  */
-export type LayerRun = { text: string; kind: 'blank' | 'lit' | 'remembered' | 'dimmed' | 'revealed'; x: number };
+export type LayerRun = {
+  text: string;
+  kind: 'blank' | 'lit' | 'remembered' | 'dimmed' | 'revealed';
+  x: number;
+  mark?: string;
+};
 
 const known = (state: GameState, x: number, y: number) => knowledgeOf(state, x, y).known;
 
@@ -25,34 +31,41 @@ const kindOf = (state: GameState, x: number, y: number): LayerRun['kind'] => {
   return was === 'unknown' ? 'revealed' : 'remembered';
 };
 
+type Mark = { text: string; mark?: string };
+
+const blank: Mark = { text: ' ' };
+
+// Every wall is set alike, whether or not it can be broken: a level reads as
+// one piece of type, and a heavier wall here and there read as a fault.
+const wall: Mark = { text: '#' };
+
 // What one tile shows on one surface, or a space if it shows nothing there.
-const glyphAt = (state: GameState, layer: Layer, x: number, y: number) => {
-  if (!known(state, x, y)) return ' ';
+const glyphAt = (state: GameState, layer: Layer, x: number, y: number): Mark => {
+  if (!known(state, x, y)) return blank;
   const terrain = terrainAt(state.level, x, y);
   if (layer === 'floor') {
-    if (terrain === 'wall') return ' ';
-    const item = itemGlyphAt(state, x, y);
-    if (item != null) return item;
-    if (terrain === 'stairsDown') return '>';
-    return terrain === 'stairsUp' ? '<' : '.';
+    // Things are not part of the floor: they float over it, each an element of its own.
+    if (terrain === 'wall') return blank;
+    if (terrain === 'stairsDown') return { text: '>', mark: 'w700' };
+    return terrain === 'stairsUp' ? { text: '<', mark: 'w700' } : { text: '.' };
   }
-  if (terrain !== 'wall') return ' ';
-  if (layer === 'top') return '#';
+  if (terrain !== 'wall') return blank;
+  if (layer === 'top') return wall;
   // A wall shows its south face only where the player knows there is open
   // ground in front of it.
-  return known(state, x, y + 1) && terrainAt(state.level, x, y + 1) !== 'wall' ? '#' : ' ';
+  return known(state, x, y + 1) && terrainAt(state.level, x, y + 1) !== 'wall' ? wall : blank;
 };
 
 /** One row of one surface, as the player knows it. */
 export const layerRuns = (state: GameState, layer: Layer, y: number): LayerRun[] => {
   const runs: LayerRun[] = [];
   for (let x = 0; x < state.level.width; x += 1) {
-    const text = glyphAt(state, layer, x, y);
+    const { text, mark } = glyphAt(state, layer, x, y);
     let kind: LayerRun['kind'] = 'blank';
     if (text !== ' ') kind = kindOf(state, x, y);
     const last = runs[runs.length - 1];
-    if (last != null && last.kind === kind) last.text += text;
-    else runs.push({ text, kind, x });
+    if (last != null && last.kind === kind && last.mark === mark) last.text += text;
+    else runs.push({ text, kind, x, mark });
   }
   return runs;
 };

@@ -1,0 +1,42 @@
+@use '../../styles/tokens';
+
+.legend {
+  font-size: tokens.$font-size-s;
+
+  summary {
+    color: tokens.$color-ink-muted;
+    cursor: pointer;
+  }
+}
+
+.list {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: tokens.$space-xs tokens.$space-m;
+  margin: tokens.$space-s 0 0;
+
+  dt {
+    font-family: tokens.$font-map;
+  }
+
+  dd {
+    margin: 0;
+  }
+}
+
+.heavy {
+  font-weight: 800;
+}
+
+.grey {
+  color: tokens.$color-ink-muted;
+}
+
+.hollow {
+  -webkit-text-fill-color: transparent;
+  -webkit-text-stroke: 0.05em tokens.$color-ink;
+}
+
+.faint {
+  color: tokens.$color-ink-faint;
+}

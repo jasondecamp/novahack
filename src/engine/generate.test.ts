@@ -58,6 +58,51 @@ describe('generateLevel', () => {
     }
   });
 
+  const levels = Array.from({ length: 40 }, (_, seed) => generateLevel(seed, 3));
+
+  it('puts the two flights of stairs anywhere, so that one says nothing of the other', () => {
+    const downIsEast = levels.filter(({ startX, farX }) => farX > startX).length;
+    expect(downIsEast).toBeGreaterThan(8);
+    expect(downIsEast).toBeLessThan(32);
+    const columns = new Set(levels.map(({ startX }) => Math.floor((startX * 4) / levelSize(3).width)));
+    expect(columns.size).toBe(4);
+  });
+
+  it('often gives more than one way between two places', () => {
+    // Walling off any one corridor tile of a level with a second way round leaves everything joined.
+    const looped = levels.filter(({ level, startX, startY }) => {
+      const open = level.terrain.filter((terrain) => terrain !== 'wall').length;
+      return level.terrain.some((terrain, index) => {
+        if (terrain !== 'floor') return false;
+        const x = index % level.width;
+        const y = Math.floor(index / level.width);
+        // A corridor tile: walled on both sides one way, open both ways the other.
+        const wall = (dx: number, dy: number) => terrainAt(level, x + dx, y + dy) === 'wall';
+        const inCorridor = (wall(0, -1) && wall(0, 1) && !wall(-1, 0) && !wall(1, 0)) ||
+          (wall(-1, 0) && wall(1, 0) && !wall(0, -1) && !wall(0, 1));
+        if (!inCorridor) return false;
+        const blocked = { ...level, terrain: level.terrain.map((tile, other) => (other === index ? 'wall' as const : tile)) };
+        return reachable(blocked, startX, startY).size === open - 1;
+      });
+    });
+    expect(looped.length).toBeGreaterThan(20);
+  });
+
+  it('now and then digs a corridor that stops short', () => {
+    const withDeadEnd = levels.filter(({ level }) => level.terrain.some((terrain, index) => {
+      if (terrain !== 'floor') return false;
+      const x = index % level.width;
+      const y = Math.floor(index / level.width);
+      let open = 0;
+      for (let dy = -1; dy <= 1; dy += 1) {
+        for (let dx = -1; dx <= 1; dx += 1) if ((dx !== 0 || dy !== 0) && terrainAt(level, x + dx, y + dy) !== 'wall') open += 1;
+      }
+      return open === 1;
+    }));
+    expect(withDeadEnd.length).toBeGreaterThan(5);
+    expect(withDeadEnd.length).toBeLessThan(levels.length);
+  });
+
   it('keeps its outer boundary solid', () => {
     const { level } = generateLevel(4, 1);
     for (let x = 0; x < level.width; x += 1) {

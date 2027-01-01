@@ -1,12 +1,16 @@
 // @vitest-environment node
 import { playCommands } from '../test/playCommands';
 import { giveItem, placeItem, testRoom, withLevel } from '../test/withLevel';
-import { roles } from './character';
-import { createGame, getPlayer, step } from './game';
-import { describeItem, inkColours, itemIds, itemKinds, itemLetters, pageHeadings, tierName } from './items';
+import { defaultCharacter, roles } from './character';
+import { createGame, getPlayer, step as stepAloud } from './game';
+import { describeItem, inkColours, itemColour, itemIds, itemKinds, itemLetters, pageHeadings, tierName } from './items';
 import { isSeen, terrainAt } from './level';
 import { createLore, itemCount, stockLevel } from './stock';
-import type { Command } from './types';
+import type { Command, GameEvent, GameState } from './types';
+
+// These tests are about what an action does, not how it sounds: sound.test.ts covers that.
+const step = (state: GameState, command: Command): GameEvent[] =>
+  stepAloud(state, command).filter((event) => event.type !== 'noise');
 
 const inRoom = (x = 1, y = 1) => withLevel(createGame({ seed: 1 }), testRoom, x, y);
 const waits = (count: number): Command[] => Array.from({ length: count }, () => ({ type: 'wait' }));
@@ -24,6 +28,13 @@ describe('the look of things', () => {
     colours.forEach((colour) => expect(inkColours).toContain(colour));
     headings.forEach((heading) => expect(pageHeadings).toContain(heading));
     expect(lore.known).toEqual({});
+
+    // An ink is drawn in the colour its vial is described as, known or not; other things in what they are made of.
+    expect(itemColour({ kind: 'inkOfMending' }, lore)).toBe(lore.looks.inkOfMending);
+    expect(describeItem({ kind: 'inkOfMending', tier: 0 }, lore)).toContain(itemColour({ kind: 'inkOfMending' }, lore));
+    expect(itemColour({ kind: 'dagger' }, lore)).toBe('iron');
+    expect(itemColour({ kind: 'leatherArmour' }, lore)).toBe('leather');
+    expect(itemColour({ kind: 'pageOfMapping' }, lore)).toBe('paper');
   });
 
   it('deals them differently from seed to seed', () => {
@@ -104,9 +115,35 @@ describe('carrying', () => {
     expect(state.inventory.map((item) => item.letter).sort()).toEqual(['a', 'b']);
   });
 
-  it('carries fifty-two things and no more', () => {
+  it('carries things that are alike under one letter, and the unlike apart', () => {
     const state = inRoom();
-    for (let count = 0; count < 52; count += 1) giveItem(state, 'blankPage');
+    giveItem(state, 'blankPage');
+    giveItem(state, 'blankPage');
+    giveItem(state, 'blankPage', { blessing: 'cursed' });
+    giveItem(state, 'dagger');
+    giveItem(state, 'dagger');
+    expect(state.inventory.map((item) => item.letter)).toEqual(['a', 'a', 'b', 'c', 'd']);
+
+    // Picking one up joins it to its like, and using one leaves the rest.
+    placeItem(state, 'blankPage', 1, 1);
+    const picked = step(state, { type: 'pickUp' });
+    expect(picked[0]).toMatchObject({ type: 'pickedUp', letter: 'a' });
+    const first = state.inventory[0];
+    if (first == null) throw new Error('Expected a page.');
+    step(state, { type: 'read', item: first.id });
+    expect(state.inventory.filter((item) => item.letter === 'a')).toHaveLength(2);
+  });
+
+  it('starts a role with its like things under one letter', () => {
+    const state = createGame({ seed: 1, character: { ...defaultCharacter, role: 'breacher' } });
+    expect(state.inventory.map((item) => `${item.letter} ${item.kind}`)).toEqual([
+      'a pickaxe', 'b blastingCharge', 'b blastingCharge', 'c inkOfMending',
+    ]);
+  });
+
+  it('carries fifty-two kinds of thing and no more', () => {
+    const state = inRoom();
+    for (let count = 0; count < 52; count += 1) giveItem(state, 'dagger');
     expect(new Set(state.inventory.map((item) => item.letter))).toEqual(new Set(itemLetters));
     placeItem(state, 'shortSword', 1, 1);
     expect(step(state, { type: 'pickUp' })).toEqual([{ type: 'refused', reason: 'handsFull' }]);
@@ -154,7 +191,11 @@ describe('equipment', () => {
     const state = inRoom();
     const cursed = giveItem(state, 'shortSword', { blessing: 'cursed' });
     const blade = giveItem(state, 'greatsword');
-    step(state, { type: 'wield', item: cursed.id });
+    // It says so as soon as it is in hand.
+    expect(step(state, { type: 'wield', item: cursed.id })).toEqual([
+      { type: 'equipped', item: cursed, slot: 'weapon' },
+      { type: 'bound', item: cursed, slot: 'weapon' },
+    ]);
     const stuck = [{ type: 'stuck', item: cursed }];
     expect(step(state, { type: 'takeOff', item: cursed.id })).toEqual(stuck);
     expect(step(state, { type: 'wield', item: blade.id })).toEqual(stuck);

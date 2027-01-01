@@ -1,4 +1,4 @@
-import { attributeNames, getPlayer, itemLetters, makeCreature, parseLevel, refreshSight, skillIds } from '../engine';
+import { attributeNames, getPlayer, letterFor, makeCreature, parseLevel, refreshSight, skillIds } from '../engine';
 import type { Actor, Blessing, CarriedItem, CreatureId, GameState, Item, ItemId } from '../engine';
 
 /** A plain room for tests that need to know exactly where the walls are. */
@@ -81,8 +81,8 @@ export const placeItem = (state: GameState, kind: ItemId, x: number, y: number, 
 /** Puts a thing in the player's pack, under the next free letter, and returns it. */
 export const giveItem = (state: GameState, kind: ItemId, options: ItemOptions = {}): CarriedItem => {
   const player = getPlayer(state);
-  const letter = [...itemLetters].find((free) => !state.inventory.some((held) => held.letter === free)) ?? '?';
-  const item: CarriedItem = { ...makeItem(state, kind, player.x, player.y, options), letter };
+  const made = makeItem(state, kind, player.x, player.y, options);
+  const item: CarriedItem = { ...made, letter: letterFor(state.inventory, made) ?? '?' };
   state.inventory.push(item);
   return item;
 };

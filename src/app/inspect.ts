@@ -75,7 +75,12 @@ export const inspectTile = (state: GameState, x: number, y: number): Inspection 
     title = capital(kind?.name ?? 'something');
     lines.push(kind?.description ?? 'You are not sure what it is.');
     if (actor.form != null) lines.push(`It has taken the shape of a ${creatureKind(actor.form)?.name ?? 'something else'}.`);
-    if (!actor.aware) lines.push('It has not noticed you.');
+    const carrying = actor.carrying ?? [];
+    if (carrying.length > 0) {
+      lines.push(`It carries ${carrying.map((item) => article(describeItem(item, state.lore))).join(', ')}.`);
+    }
+    if (actor.asleep) lines.push('It is asleep.');
+    else if (!actor.aware) lines.push('It has not noticed you.');
     const share = actor.hp / actor.maxHp;
     lines.push(share >= 1 ? 'It is unhurt.' : share > 0.5 ? 'It is hurt.' : 'It is badly hurt.');
   }

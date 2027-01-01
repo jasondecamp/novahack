@@ -38,6 +38,9 @@
   border: 1px solid tokens.$color-rule;
   border-radius: tokens.$radius;
   font-family: tokens.$font-map;
+  // A glyph is a tile: the font's ligatures would join ## and .. into narrower shapes.
+  font-variant-ligatures: none;
+  font-feature-settings: 'liga' 0, 'calt' 0;
   line-height: 1;
   transition-duration: tokens.$transition-default;
   transition-property: border-color;
