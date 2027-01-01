@@ -219,13 +219,14 @@ describe('the Atrament and the glyph', () => {
     expect(fighting(state, atrament).damage).toEqual([4, 9]);
     atrament.hp = 47;
     expect(strikeUntil(state, 'shifted')).toContainEqual({ type: 'shifted', actorId: atrament.id, kind: 'atrament', form: 'hollowWolf' });
-    expect(atrament).toMatchObject({ form: 'hollowWolf', glyph: '&', kind: 'atrament' });
+    expect(atrament).toMatchObject({ form: 'hollowWolf', glyph: 'd', kind: 'atrament' });
     expect(fighting(state, atrament).damage).toEqual([2, 5]);
 
     atrament.hp = 24;
     atrament.speed = 1;
     expect(strikeUntil(state, 'shifted')).toContainEqual({ type: 'shifted', actorId: atrament.id, kind: 'atrament', form: 'hollowGiant' });
     expect(fighting(state, atrament).damage).toEqual([4, 9]);
+    expect(atrament.glyph).toBe('H');
   });
 
   it('leaves the glyph where it dies, and taking it rouses everything on the level', () => {
@@ -273,7 +274,7 @@ describe('getting out', () => {
 
     step(state, { type: 'ascend' });
     expect(state.depth).toBe(2);
-    expect(state.actors).toHaveLength(1 + creatureCount(2) * 2);
+    expect(state.actors.length).toBeGreaterThanOrEqual(1 + creatureCount(2) * 2);
     expect(state.actors.filter((actor) => actor !== player).every((actor) => actor.aware)).toBe(true);
     expect(new Set(state.actors.map((actor) => `${actor.x},${actor.y}`)).size).toBe(state.actors.length);
     expect(new Set(state.actors.map((actor) => actor.id)).size).toBe(state.actors.length);
@@ -285,6 +286,11 @@ describe('getting out', () => {
     Object.assign(player, { x: down % state.level.width, y: Math.floor(down / state.level.width) });
     state.actors = state.actors.filter((actor) => actor === player || actor.x !== player.x || actor.y !== player.y);
     const kept = state.actors.length;
+    // Nothing new is to come while this is counted.
+    state.level.closed = true;
+    Object.values(state.floors).forEach((floor) => {
+      floor.level.closed = true;
+    });
     step(state, { type: 'descend' });
     expect(state.depth).toBe(3);
     expect(state.actors.length).toBeLessThanOrEqual(below + creatureCount(3));

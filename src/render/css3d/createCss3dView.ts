@@ -1,9 +1,11 @@
-import { getPlayer, isVisible, sightRadius } from '../../engine';
-import type { GameEvent, GameState } from '../../engine';
+import { getPlayer, isVisible, itemColour, itemGlyphs, itemKinds, sightRadius } from '../../engine';
+import type { GameEvent, GameState, Item } from '../../engine';
 import type { View } from '../view';
 import './css3d.css';
 import { layerRuns, sideRuns } from './layers';
 import type { Layer, LayerRun } from './layers';
+import { knowledgeOf } from '../text/renderText';
+import { actorType, itemType } from '../typography';
 
 export type Css3dOptions = {
   /** The colour of the player's letter: their role's first colour. */
@@ -47,6 +49,10 @@ const lean = 65;
  * that its point comes down on the dot the floor is drawn with.
  */
 const graveForward = 0.3;
+/** How long a creature's letter takes to shrink away and burst, after which it is cleared off. */
+const fallTime = 650;
+/** How long a creature takes to change shape: its letter sinks flat, and the new one rises. */
+const morphTime = 500;
 /** A level fits the stage when it fills this share of its width; the rest allows for perspective. */
 const fit = 0.86;
 /**
@@ -68,7 +74,8 @@ type Row = { element: HTMLElement; key: string };
  * The 3D view: the level as "glyphs in the world", built from planes of
  * text. The floor is one element and the wall tops another; the walls'
  * south faces are a strip to each row, and their side faces a strip to each
- * line between columns; only actors are elements of their own.
+ * line between columns; only actors, and the things lying about, are elements
+ * of their own.
  */
 export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOptions> = {}): Css3dView => {
   let options: Css3dOptions = { ...defaults, ...initial };
@@ -100,6 +107,10 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
   stage.append(world);
   container.append(stage);
   const actors = new Map<number, HTMLElement>();
+  /** Creatures part-way through a change of shape, whose letters have yet to be swapped. */
+  const morphs = new Map<number, ReturnType<typeof setTimeout>>();
+  // The topmost thing on each tile that has any, by the thing's id.
+  const things = new Map<number, HTMLElement>();
 
   // How wide one character of the map's font is, as a share of its size.
   const measureAdvance = () => {
@@ -140,13 +151,15 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
   // Rewrites a row or strip if what it shows has changed. Says whether it
   // shows anything. `where` gives the tile at the middle of a stretch.
   const fill = (state: GameState, row: Row, runs: LayerRun[], where: (run: LayerRun) => { x: number; y: number }) => {
-    const key = runs.map((run) => `${run.kind.slice(0, 2)}${run.text}`).join('');
+    const key = runs.map((run) => `${run.kind.slice(0, 2)}${run.mark ?? ''}:${run.text}`).join('');
     if (key !== row.key) {
       row.key = key;
       row.element.replaceChildren(...runs.map((run) => {
         const span = document.createElement('span');
         span.textContent = run.text;
-        if (run.kind !== 'blank') span.className = `nh-${run.kind}`;
+        if (run.kind !== 'blank') {
+          span.className = [run.kind, ...(run.mark?.split(' ') ?? [])].map((name) => `nh-${name}`).join(' ');
+        }
         if (run.kind === 'dimmed' || run.kind === 'revealed') {
           const { x, y } = where(run);
           span.style.animationDelay = `${spreadDelay(state, x, y)}ms`;
@@ -192,6 +205,18 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
     return element;
   };
 
+  // Sets an actor in the type its state calls for.
+  const setType = (state: GameState, element: HTMLElement, actor: GameState['actors'][number]) => {
+    const { weight, look, faded } = actorType(state, actor);
+    element.style.fontWeight = String(weight);
+    element.classList.toggle('nh-asleep', faded === true);
+    (['hollow', 'spectral', 'ink'] as const).forEach((name) => {
+      element.classList.toggle(`nh-${name}`, look === name);
+    });
+    // A hollow letter has no weight of its own, so its outline carries it.
+    element.style.setProperty('-webkit-text-stroke-width', look === 'hollow' ? `${weight / 8000}em` : '');
+  };
+
   const stylePlayer = (element: HTMLElement, dead: boolean) => {
     element.classList.add('nh-player');
     // Death undoes invisibility: there is nothing left to hide.
@@ -203,7 +228,7 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
   // Stands the burst and the dagger on the tile the player died on. The
   // dagger comes down as soon as the letter and its burst are gone, and is
   // stood far enough forward for its point to land on the floor's dot.
-  const markDeath = (x: number, y: number) => {
+  const makeBurst = (x: number, y: number) => {
     const burst = makeActor();
     burst.className = 'nh-burst';
     burst.setAttribute('aria-hidden', 'true');
@@ -212,15 +237,96 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
       line.style.setProperty('--nh-angle', `${stroke * 45}deg`);
       burst.append(line);
     }
+    stand(burst, x, y);
+    return burst;
+  };
+
+  const markDeath = (x: number, y: number) => {
+    makeBurst(x, y);
     const grave = makeActor();
     grave.className = 'nh-grave';
     grave.textContent = '†';
-    stand(burst, x, y);
     // A font rarely draws a glyph dead centre in its cell, and the dot and
     // the dagger are off by different amounts; the dagger is moved to match.
     stand(grave, x, y, graveForward, (inkOffset('.', 400) - inkOffset('†', 700)) * glyphSize);
   };
 
+  // A creature changing shape in sight: its letter sinks flat into the floor,
+  // and halfway through, while there is nothing of it to read, the new letter
+  // takes its place and rises. Until then the old letter is left standing.
+  const morph = (id: number, element: HTMLElement) => {
+    clearTimeout(morphs.get(id));
+    element.classList.remove('nh-morph');
+    void element.offsetWidth;
+    element.classList.add('nh-morph');
+    morphs.set(id, setTimeout(() => {
+      morphs.delete(id);
+      const actor = current?.actors.find((candidate) => candidate.id === id);
+      if (actor != null && actors.get(id) === element) element.textContent = actor.glyph;
+    }, morphTime / 2));
+  };
+
+  // A creature that dies in sight goes quickly: its letter shrinks where it
+  // stood and is gone in a burst, without the spin the player's death has. It is no
+  // longer an actor, so nothing else moves or restyles it meanwhile.
+  const fell = (element: HTMLElement, x: number, y: number) => {
+    const dying = document.createElement('span');
+    dying.className = 'nh-dying';
+    dying.textContent = element.textContent;
+    element.replaceChildren(dying);
+    element.classList.remove('nh-actor', 'nh-struck', 'nh-spectral');
+    element.classList.add('nh-fallen');
+    const burst = makeBurst(x, y);
+    burst.classList.add('nh-quick');
+    setTimeout(() => {
+      element.remove();
+      burst.remove();
+    }, fallTime);
+  };
+
+  // A thing floats over the tile it lies on, a little smaller than a
+  // creature, bobbing, in the colour of what it is made of or, for an ink, of
+  // the ink. Only the topmost on a tile shows, and it gives way to whoever
+  // stands there.
+  const syncThings = (state: GameState) => {
+    const over = state.over != null;
+    const tops = new Map<number, Item>();
+    state.items.forEach((item) => {
+      if (knowledgeOf(state, item.x, item.y).known) tops.set(item.y * state.level.width + item.x, item);
+    });
+    const shown = new Set<number>();
+    tops.forEach((item) => {
+      shown.add(item.id);
+      let element = things.get(item.id);
+      if (element == null) {
+        element = makeActor();
+        element.className = 'nh-thing';
+        const float = document.createElement('span');
+        float.className = 'nh-float';
+        // Each starts somewhere else in its bob, so no two move as one.
+        float.style.animationDelay = `${-((item.id * 370) % 2600)}ms`;
+        element.append(float);
+        things.set(item.id, element);
+      }
+      const itemClass = itemKinds[item.kind].class;
+      const float = element.firstElementChild;
+      if (float != null) float.textContent = itemGlyphs[itemClass];
+      const inSight = isVisible(state.level, item.x, item.y);
+      element.style.fontWeight = String(itemClass === 'glyph' ? 800 : itemType(item).weight);
+      element.style.color = `var(--nh-thing-${itemColour(item, state.lore)})`;
+      element.classList.toggle('nh-glow', itemClass === 'glyph');
+      element.classList.toggle('nh-remembered', over || !inSight);
+      // Actors show only in sight, or everywhere once the run is over.
+      const covered = (over || inSight) && state.actors.some((actor) => actor.x === item.x && actor.y === item.y);
+      element.classList.toggle('nh-covered', covered);
+      stand(element, item.x, item.y);
+    });
+    things.forEach((element, id) => {
+      if (shown.has(id)) return;
+      element.remove();
+      things.delete(id);
+    });
+  };
 
   const syncActors = (state: GameState) => {
     const seen = new Set<number>();
@@ -234,6 +340,7 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
         element = makeActor();
         actors.set(actor.id, element);
       }
+      setType(state, element, actor);
       if (actor.id === state.playerId) {
         stylePlayer(element, over);
         stand(element, actor.x, actor.y);
@@ -249,7 +356,7 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
           markDeath(actor.x, actor.y);
         }
       } else {
-        element.textContent = actor.glyph;
+        if (!morphs.has(actor.id)) element.textContent = actor.glyph;
         if (over && !element.classList.contains('nh-faint')) {
           // One the player could see fades with the level; one they couldn't is written in with it.
           element.style.animationName = isVisible(state.level, actor.x, actor.y) ? 'none' : '';
@@ -302,7 +409,10 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
 
   const clear = () => {
     world.replaceChildren();
+    morphs.forEach((timer) => clearTimeout(timer));
+    morphs.clear();
     actors.clear();
+    things.clear();
     rows = { floor: [], top: [], face: [] };
     sides = [];
   };
@@ -373,6 +483,7 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
     for (let y = 0; y < height; y += 1) write(state, y);
     for (let boundary = 1; boundary < width; boundary += 1) writeSide(state, boundary);
     syncActors(state);
+    syncThings(state);
     // A level drawn afresh appears already in place around the player. Left
     // to glide, it would slide in from wherever the last level stood.
     world.style.transitionDuration = '0s';
@@ -417,7 +528,6 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
     } else {
       // A wall's face belongs to the row above the ground it stands over.
       events.forEach((event) => {
-        if (event.type === 'pickedUp' || event.type === 'dropped') write(state, event.y);
         if (event.type !== 'terrainChanged') return;
         write(state, event.y - 1);
         write(state, event.y);
@@ -426,11 +536,37 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
         writeSide(state, event.x + 1);
       });
     }
+    // A creature that died where the player could see it goes out with a flourish.
+    events.forEach((event) => {
+      if (event.type !== 'died' || event.actorId === state.playerId) return;
+      const element = actors.get(event.actorId);
+      if (element == null) return;
+      actors.delete(event.actorId);
+      fell(element, event.x, event.y);
+    });
+    // One that changes shape where the player can see it does so before their eyes.
+    events.forEach((event) => {
+      if (event.type !== 'shifted') return;
+      const element = actors.get(event.actorId);
+      if (element != null) morph(event.actorId, element);
+    });
+    // Anything that changes where an actor is or how it fares changes its type.
     if (events.some((event) =>
-      event.type === 'moved' || event.type === 'died' || event.type === 'sightChanged' || event.type === 'levelRevealed')) {
+      event.type === 'moved' || event.type === 'died' || event.type === 'attacked' || event.type === 'shifted' ||
+      event.type === 'used' || event.type === 'sightChanged' || event.type === 'levelRevealed')) {
       syncActors(state);
       aim(state);
     }
+    syncThings(state);
+    // A blow that lands shakes whoever it landed on.
+    events.forEach((event) => {
+      if (event.type !== 'attacked' || !event.hit) return;
+      const struck = actors.get(event.defenderId);
+      if (struck == null) return;
+      struck.classList.remove('nh-struck');
+      void struck.offsetWidth;
+      struck.classList.add('nh-struck');
+    });
   };
 
   // How far out the view can zoom depends on the stage's width.
@@ -440,6 +576,14 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
     aim(current);
   });
   observer?.observe(container);
+
+  // The level is measured in glyphs, so it is laid out again once the font
+  // it is set in has arrived; until then it was measured in a stand-in.
+  if (typeof document !== 'undefined' && 'fonts' in document) {
+    void document.fonts.ready.then(() => {
+      if (current != null) draw(current);
+    });
+  }
 
   return {
     draw,

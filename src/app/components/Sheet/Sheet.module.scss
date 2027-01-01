@@ -39,6 +39,27 @@
   height: tokens.$space-s;
 }
 
+.fighting {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: tokens.$space-s;
+  margin: 0;
+}
+
+.figure {
+  display: flex;
+  flex-direction: column;
+
+  dt {
+    color: tokens.$color-ink-muted;
+  }
+
+  dd {
+    margin: 0;
+    font-size: tokens.$font-size-m;
+  }
+}
+
 .toggle {
   align-self: flex-start;
   font-family: tokens.$font-map;
@@ -68,7 +89,17 @@
   text-transform: capitalize;
 }
 
-.progress {
+.progress,
+.capped {
+  flex: none;
   width: 48px;
+}
+
+.progress {
   height: tokens.$space-xs;
+}
+
+.capped {
+  color: tokens.$color-ink-muted;
+  text-align: right;
 }

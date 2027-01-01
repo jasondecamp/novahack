@@ -5,6 +5,7 @@ import {
 import type {
   AttributeName, Attributes, Character, Command, GameEvent, GameOptions, GameState, ItemClass, SkillId, TraitId,
 } from '../engine';
+import { itemType } from '../render/typography';
 import type { View } from '../render/view';
 import { seenHere } from './inspect';
 import { describeEvent } from './messages';
@@ -18,6 +19,10 @@ export type CarriedEntry = {
   class: ItemClass;
   /** Where it is in use, if it is. */
   slot: 'weapon' | 'armour' | undefined;
+  /** The weight its name is set in: heavier for better quality. */
+  weight: number;
+  /** How many are carried under the letter. Only things that are alike in every way stack. */
+  count: number;
 };
 
 /** A skill, as the character sheet shows it. */
@@ -50,11 +55,16 @@ export type GameSnapshot = {
   experience: { have: number; need: number };
   attributes: Attributes;
   attributePoints: number;
+  /** Skill points in hand. They can be spent only on a skill that has been used enough. */
   skillPoints: number;
   skills: readonly SkillEntry[];
   traits: readonly TraitId[];
   /** The least and most damage of the player's blows as they stand. */
   damage: readonly [number, number];
+  /** How well the player's blows find their mark: each point is a twentieth more of them landing. */
+  accuracy: number;
+  /** How hard the player is to hit: each point is a twentieth fewer blows landing on them. */
+  defence: number;
   /** What the player carries, in the order of its letters. */
   inventory: readonly CarriedEntry[];
   /** The passing states the player is in. */
@@ -146,13 +156,25 @@ export const createGameStore = (from: GameOptions | GameState): GameStore => {
       }),
       traits: [...growth.traits],
       damage: fighting(state, player).damage,
+      accuracy: fighting(state, player).accuracy,
+      defence: fighting(state, player).evasion,
+      // Things under one letter are one entry, which acts on the first of them.
       inventory: [...state.inventory]
         .sort((a, b) => letterOrder(a.letter) - letterOrder(b.letter))
+        .filter((item, index, all) => all[index - 1]?.letter !== item.letter)
         .map((item) => {
           let slot: CarriedEntry['slot'];
           if (state.equipped.weapon === item.id) slot = 'weapon';
           else if (state.equipped.armour === item.id) slot = 'armour';
-          return { id: item.id, letter: item.letter, name: describeItem(item, state.lore), class: itemKinds[item.kind].class, slot };
+          return {
+            id: item.id,
+            letter: item.letter,
+            name: describeItem(item, state.lore),
+            class: itemKinds[item.kind].class,
+            slot,
+            weight: itemType(item).weight,
+            count: state.inventory.filter((other) => other.letter === item.letter).length,
+          };
         }),
       states: [
         ...(player.readyAt < state.effects.quickUntil ? ['Quick'] : []),

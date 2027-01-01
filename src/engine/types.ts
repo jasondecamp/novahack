@@ -18,6 +18,8 @@ export type Level = {
   visible: boolean[];
   /** The tiles the player has ever seen, which they remember. */
   seen: boolean[];
+  /** Nothing new comes to this level while the player is on it. A level drawn by hand is like this. */
+  closed?: boolean;
 };
 
 export type Actor = {
@@ -38,8 +40,14 @@ export type Actor = {
   provoked: boolean;
   /** It has noticed the player. A blow against one that hasn't is a blow unseen. */
   aware: boolean;
-  /** The kind of creature a shapeshifter is fighting as, when it has taken another's shape. */
+  /** It sleeps, and neither sees nor hears. Only a blast or a blow wakes it. */
+  asleep: boolean;
+  /** Where the last sound it heard came from, or where it last saw the player: the place it is going to look. */
+  heard?: { x: number; y: number };
+  /** The kind of creature a shapeshifter is fighting as, when it has taken another's shape. Its glyph is that kind's. */
   form?: string;
+  /** What a creature has picked up. It fights with the best of it, and leaves it all where it dies. */
+  carrying?: Item[];
 };
 
 /** A level the player has left, kept as it was, with the creatures and things still on it. */
@@ -47,6 +55,8 @@ export type Floor = {
   level: Level;
   actors: Actor[];
   items: Item[];
+  /** The game time at which the player left it. */
+  leftAt: number;
   /** More creatures have come to it since the player took the glyph. */
   refilled: boolean;
 };
@@ -153,6 +163,8 @@ export type GameEvent =
   | { type: 'waited'; actorId: number }
   /** What the player can see has changed. */
   | { type: 'sightChanged' }
+  /** A sound was made at `x`, `y`, carrying `reach` steps along open ground. */
+  | { type: 'noise'; x: number; y: number; reach: number }
   /** A charge burst, centred on `x`, `y`, reaching `radius` tiles each way. */
   | { type: 'blasted'; x: number; y: number; radius: number }
   /** The player struck something that had not noticed them. */
@@ -187,6 +199,12 @@ export type GameEvent =
   | { type: 'unequipped'; item: Item; slot: 'weapon' | 'armour' }
   /** A cursed thing would not come off. */
   | { type: 'stuck'; item: Item }
+  /** A cursed thing was taken in hand or put on, and has fused to the player. */
+  | { type: 'bound'; item: Item; slot: 'weapon' | 'armour' }
+  /** A creature picked a thing up from where it stands. */
+  | { type: 'taken'; actorId: number; kind: string; item: Item; x: number; y: number }
+  /** A creature that died left a thing where it fell. */
+  | { type: 'left'; item: Item; x: number; y: number }
   /** An ink was drunk or a page read. `amount` is how much, where the effect has a size. */
   | { type: 'used'; item: Item; effect: InkEffect | PageEffect; amount: number }
   /** The player learned what a kind of ink or page is. */

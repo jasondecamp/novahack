@@ -10,6 +10,8 @@ export type ItemKind = {
   minDepth: number;
   /** How common it is among the kinds that can turn up. None, for one that is placed by hand. */
   weight: number;
+  /** What it is made of, which is the colour it is drawn in. An ink is the colour this run deals it instead. */
+  made: Material;
 } & (
   | { class: 'weapon'; damage: readonly [number, number]; skill: 'blades' | 'blunt' }
   | { class: 'armour'; evasion: number }
@@ -19,6 +21,9 @@ export type ItemKind = {
   | { class: 'charge'; blast: readonly [number, number] }
   | { class: 'glyph' }
 );
+
+/** What a thing is made of, as far as its colour goes. */
+export type Material = 'iron' | 'wood' | 'leather' | 'cloth' | 'glass' | 'paper' | 'powder' | 'gold';
 
 export type ItemClass = ItemKind['class'];
 
@@ -33,31 +38,31 @@ export type PageEffect = 'mapping' | 'passage' | 'unbinding' | 'blank';
  * Each is one row.
  */
 export const itemKinds = {
-  dagger: { class: 'weapon', name: 'dagger', description: 'Short, pointed, and quick.', damage: [2, 5], skill: 'blades', minDepth: 1, weight: 5 },
-  club: { class: 'weapon', name: 'club', description: 'A length of heavy wood.', damage: [2, 7], skill: 'blunt', minDepth: 1, weight: 5 },
-  shortSword: { class: 'weapon', name: 'short sword', description: 'A plain, serviceable blade.', damage: [3, 7], skill: 'blades', minDepth: 2, weight: 4 },
-  mace: { class: 'weapon', name: 'mace', description: 'A flanged iron head on a stout haft.', damage: [3, 9], skill: 'blunt', minDepth: 3, weight: 3 },
-  greatsword: { class: 'weapon', name: 'greatsword', description: 'A blade as long as its bearer, made to end a fight in one stroke.', damage: [5, 11], skill: 'blades', minDepth: 5, weight: 2 },
+  dagger: { class: 'weapon', name: 'dagger', description: 'Short, pointed, and quick.', damage: [2, 5], skill: 'blades', made: 'iron', minDepth: 1, weight: 5 },
+  club: { class: 'weapon', name: 'club', description: 'A length of heavy wood.', damage: [2, 7], skill: 'blunt', made: 'wood', minDepth: 1, weight: 5 },
+  shortSword: { class: 'weapon', name: 'short sword', description: 'A plain, serviceable blade.', damage: [3, 7], skill: 'blades', made: 'iron', minDepth: 2, weight: 4 },
+  mace: { class: 'weapon', name: 'mace', description: 'A flanged iron head on a stout haft.', damage: [3, 9], skill: 'blunt', made: 'iron', minDepth: 3, weight: 3 },
+  greatsword: { class: 'weapon', name: 'greatsword', description: 'A blade as long as its bearer, made to end a fight in one stroke.', damage: [5, 11], skill: 'blades', made: 'iron', minDepth: 5, weight: 2 },
 
-  paddedJacket: { class: 'armour', name: 'padded jacket', description: 'Quilted cloth. It keeps off the cold, and not much else.', evasion: 1, minDepth: 1, weight: 5 },
-  leatherArmour: { class: 'armour', name: 'leather armour', description: 'Boiled leather, stiff and well worn.', evasion: 2, minDepth: 1, weight: 4 },
-  mailShirt: { class: 'armour', name: 'mail shirt', description: 'Riveted rings, heavy on the shoulders.', evasion: 3, minDepth: 3, weight: 3 },
-  platedCoat: { class: 'armour', name: 'plated coat', description: 'Steel plates over mail. It has outlasted several owners.', evasion: 4, minDepth: 5, weight: 2 },
+  paddedJacket: { class: 'armour', name: 'padded jacket', description: 'Quilted cloth. It keeps off the cold, and not much else.', evasion: 1, made: 'cloth', minDepth: 1, weight: 5 },
+  leatherArmour: { class: 'armour', name: 'leather armour', description: 'Boiled leather, stiff and well worn.', evasion: 2, made: 'leather', minDepth: 1, weight: 4 },
+  mailShirt: { class: 'armour', name: 'mail shirt', description: 'Riveted rings, heavy on the shoulders.', evasion: 3, made: 'iron', minDepth: 3, weight: 3 },
+  platedCoat: { class: 'armour', name: 'plated coat', description: 'Steel plates over mail. It has outlasted several owners.', evasion: 4, made: 'iron', minDepth: 5, weight: 2 },
 
-  inkOfMending: { class: 'ink', name: 'ink of mending', description: 'It closes wounds as it is drunk.', effect: 'mend', minDepth: 1, weight: 8 },
-  inkOfBlotting: { class: 'ink', name: 'ink of blotting', description: 'Sour, staining stuff. It hurts to drink, though it has never killed anyone.', effect: 'blot', minDepth: 1, weight: 4 },
-  inkOfQuickening: { class: 'ink', name: 'ink of quickening', description: 'It makes everything else seem to slow down for a while.', effect: 'quicken', minDepth: 1, weight: 4 },
-  inkOfVigour: { class: 'ink', name: 'ink of vigour', description: 'It leaves whoever drinks it a little more substantial than before.', effect: 'vigour', minDepth: 2, weight: 2 },
+  inkOfMending: { class: 'ink', name: 'ink of mending', description: 'It closes wounds as it is drunk.', effect: 'mend', made: 'glass', minDepth: 1, weight: 8 },
+  inkOfBlotting: { class: 'ink', name: 'ink of blotting', description: 'Sour, staining stuff. It hurts to drink, though it has never killed anyone.', effect: 'blot', made: 'glass', minDepth: 1, weight: 4 },
+  inkOfQuickening: { class: 'ink', name: 'ink of quickening', description: 'It makes everything else seem to slow down for a while.', effect: 'quicken', made: 'glass', minDepth: 1, weight: 4 },
+  inkOfVigour: { class: 'ink', name: 'ink of vigour', description: 'It leaves whoever drinks it a little more substantial than before.', effect: 'vigour', made: 'glass', minDepth: 2, weight: 2 },
 
-  pageOfMapping: { class: 'page', name: 'page of mapping', description: 'It shows the whole level and everything on it.', effect: 'mapping', minDepth: 1, weight: 5 },
-  pageOfPassage: { class: 'page', name: 'page of passage', description: 'Whoever reads it is somewhere else on the level.', effect: 'passage', minDepth: 1, weight: 4 },
-  pageOfUnbinding: { class: 'page', name: 'page of unbinding', description: 'It lifts the curses from the things its reader is using.', effect: 'unbinding', minDepth: 1, weight: 3 },
-  blankPage: { class: 'page', name: 'blank page', description: 'There is nothing on it.', effect: 'blank', minDepth: 1, weight: 2 },
+  pageOfMapping: { class: 'page', name: 'page of mapping', description: 'It shows the whole level and everything on it.', effect: 'mapping', made: 'paper', minDepth: 1, weight: 5 },
+  pageOfPassage: { class: 'page', name: 'page of passage', description: 'Whoever reads it is somewhere else on the level.', effect: 'passage', made: 'paper', minDepth: 1, weight: 4 },
+  pageOfUnbinding: { class: 'page', name: 'page of unbinding', description: 'It lifts the curses from the things its reader is using.', effect: 'unbinding', made: 'paper', minDepth: 1, weight: 3 },
+  blankPage: { class: 'page', name: 'blank page', description: 'There is nothing on it.', effect: 'blank', made: 'paper', minDepth: 1, weight: 2 },
 
-  pickaxe: { class: 'tool', name: 'pickaxe', description: 'It breaks walls. Carry it, then hold Shift and a direction, or use it and choose one. Three turns a wall.', digs: true, minDepth: 1, weight: 3 },
-  blastingCharge: { class: 'charge', name: 'blasting charge', description: 'Use it and choose a direction: it is thrown two paces and bursts, breaking the walls around it and whatever stands there.', blast: [8, 14], minDepth: 2, weight: 2 },
+  pickaxe: { class: 'tool', name: 'pickaxe', description: 'It breaks walls. Carry it, then hold Shift and a direction, or use it and choose one. Three turns a wall.', digs: true, made: 'wood', minDepth: 1, weight: 3 },
+  blastingCharge: { class: 'charge', name: 'blasting charge', description: 'Use it and choose a direction: it is thrown two paces and bursts, breaking the walls around it and whatever stands there.', blast: [8, 14], made: 'powder', minDepth: 2, weight: 2 },
 
-  glyph: { class: 'glyph', name: 'glyph', description: 'A small, bright mark, like a star with too many points. It is warm, and it is hard to look away from.', minDepth: 99, weight: 0 },
+  glyph: { class: 'glyph', name: 'glyph', description: 'A small, bright mark, like a star with too many points. It is warm, and it is hard to look away from.', made: 'gold', minDepth: 99, weight: 0 },
 } as const satisfies Record<string, ItemKind>;
 
 export type ItemId = keyof typeof itemKinds;
@@ -68,6 +73,19 @@ export const itemKind = (id: ItemId): ItemKind => itemKinds[id];
 
 /** How an unknown ink looks: a colour, dealt to the inks afresh by each seed. */
 export const inkColours = ['sepia', 'violet', 'crimson', 'verdigris', 'indigo', 'oak-gall', 'lampblack', 'vermilion'] as const;
+
+export type InkColour = (typeof inkColours)[number];
+
+/**
+ * The colour a thing is drawn in, by name: an ink is the colour its vial is
+ * described as, whether or not the player knows what it does, and anything
+ * else is the colour of what it is made of. A view gives the name a shade.
+ */
+export const itemColour = (item: Pick<Item, 'kind'>, lore: Lore): InkColour | Material => {
+  const kind: ItemKind = itemKinds[item.kind];
+  const look = kind.class === 'ink' ? lore.looks[item.kind] : undefined;
+  return inkColours.find((colour) => colour === look) ?? kind.made;
+};
 
 /** What an unread page is headed, dealt to the pages afresh by each seed. */
 export const pageHeadings = [
@@ -109,11 +127,27 @@ export type Item = {
   y: number;
 };
 
-/** An item the player carries, under the letter it was given when picked up. */
+/** An item the player carries, under the letter it was given when picked up. Things that stack share one. */
 export type CarriedItem = Item & { letter: string };
 
 /** The letters items are carried under, in the order they are given out. */
 export const itemLetters = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
+/**
+ * Whether two things go under one letter in the pack. Inks, pages, and
+ * charges do when they are alike in every way, the gods' favour included:
+ * two that look the same and won't stack differ in that. Equipment never does.
+ */
+export const stacksWith = (a: Pick<Item, 'kind' | 'blessing'>, b: Pick<Item, 'kind' | 'blessing'>) => {
+  const itemClass = itemKinds[a.kind].class;
+  return a.kind === b.kind && a.blessing === b.blessing &&
+    (itemClass === 'ink' || itemClass === 'page' || itemClass === 'charge');
+};
+
+/** The letter a thing would be carried under: that of its like, or the first free one. Nothing, if none is free. */
+export const letterFor = (inventory: readonly CarriedItem[], item: Pick<Item, 'kind' | 'blessing'>) =>
+  inventory.find((held) => stacksWith(held, item))?.letter ??
+  [...itemLetters].find((free) => !inventory.some((held) => held.letter === free));
 
 /** The character a view draws for an item lying on the floor, by its class. */
 export const itemGlyphs: Record<ItemClass, string> = {

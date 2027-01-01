@@ -69,14 +69,16 @@ describe('createTextView', () => {
     const view = createTextView(container);
     view.draw(state);
     const before = [...container.children].map((row) => row.firstChild);
-    const text = rowsOf(container);
+    // A row reads the same only if the same stretches of it are in sight.
+    const marked = () => [...container.children].map((row) => row.innerHTML);
+    const text = marked();
 
     const events = [{ dx: 1, dy: 0 } as const, { dx: -1, dy: 0 } as const, { dx: 0, dy: 1 } as const]
       .flatMap((direction) => step(state, { type: 'move', ...direction }));
     expect(events.some((event) => event.type === 'moved')).toBe(true);
     view.apply(state, events);
 
-    const unchanged = rowsOf(container).flatMap((row, y) => (row === text[y] ? [y] : []));
+    const unchanged = marked().flatMap((row, y) => (row === text[y] ? [y] : []));
     expect(unchanged.length).toBeGreaterThan(0);
     expect(unchanged.length).toBeLessThan(text.length);
     unchanged.forEach((y) => expect(container.children[y]?.firstChild).toBe(before[y]));

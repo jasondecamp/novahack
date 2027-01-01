@@ -78,9 +78,13 @@ export const createTextView = (container: HTMLElement, { rememberedClass }: Text
         write(state, event.toY);
       } else if (
         event.type === 'terrainChanged' || event.type === 'died' ||
-        event.type === 'pickedUp' || event.type === 'dropped'
+        event.type === 'pickedUp' || event.type === 'dropped' || event.type === 'taken' || event.type === 'left'
       ) {
         write(state, event.y);
+      } else if (event.type === 'shifted') {
+        // A creature that changes shape changes its letter where it stands.
+        const shifted = state.actors.find((actor) => actor.id === event.actorId);
+        if (shifted != null) write(state, shifted.y);
       }
     });
   };

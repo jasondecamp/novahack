@@ -1,7 +1,7 @@
 import type { Floor, GameState, Level, Terrain } from './types';
 
 /** Raised whenever a save written by an older build could no longer be read. */
-export const saveVersion = 3;
+export const saveVersion = 4;
 
 const terrainCodes: Record<Terrain, string> = { wall: '#', floor: '.', stairsDown: '>', stairsUp: '<' };
 const terrainOf = Object.fromEntries(
@@ -10,7 +10,9 @@ const terrainOf = Object.fromEntries(
 
 // A level is four long arrays, which as JSON run to hundreds of kilobytes.
 // Packed as a character a tile they are a tenth of that.
-type PackedLevel = { width: number; height: number; terrain: string; fixed: string; visible: string; seen: string };
+type PackedLevel = {
+  width: number; height: number; terrain: string; fixed: string; visible: string; seen: string; closed?: boolean;
+};
 type PackedFloor = Omit<Floor, 'level'> & { level: PackedLevel };
 
 const packFlags = (flags: readonly boolean[]) => flags.map((flag) => (flag ? '1' : '0')).join('');
@@ -23,6 +25,7 @@ const packLevel = (level: Level): PackedLevel => ({
   fixed: packFlags(level.fixed),
   visible: packFlags(level.visible),
   seen: packFlags(level.seen),
+  ...(level.closed === true ? { closed: true } : {}),
 });
 
 const unpackLevel = (level: PackedLevel): Level => ({
@@ -32,6 +35,7 @@ const unpackLevel = (level: PackedLevel): Level => ({
   fixed: unpackFlags(level.fixed),
   visible: unpackFlags(level.visible),
   seen: unpackFlags(level.seen),
+  ...(level.closed === true ? { closed: true } : {}),
 });
 
 /** The whole game as text, to be kept and read back by `loadGame`. */

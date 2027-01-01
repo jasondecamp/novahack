@@ -10,20 +10,22 @@ export {
 } from './game';
 export { generateLevel, lastDepth, levelSize } from './generate';
 export {
-  describeItem, inkColours, itemGlyphs, itemIds, itemKind, itemKinds, itemLetters, pageHeadings, tierName, tiers,
+  describeItem, inkColours, itemColour, itemGlyphs, itemIds, itemKind, itemKinds, itemLetters, letterFor, pageHeadings, stacksWith, tierName,
+  tiers,
 } from './items';
 export { findTerrain, inBounds, isFixed, isSeen, isVisible, parseLevel, terrainAt } from './level';
-export { creatureCount, makeCreature, populateLevel } from './populate';
+export { creatureCount, kindsFor, makeCreature, populateLevel, spawnCreature } from './populate';
 export { createStream, nextRandom, randomInt } from './rng';
 export { loadGame, saveGame, saveVersion } from './save';
 export { lookFrom, sightRadius } from './sight';
-export { createLore, itemCount, stockLevel } from './stock';
+export { loudness, quietened, stepsFrom } from './sound';
+export { createLore, itemCount, rollDrop, stockLevel } from './stock';
 export type {
   AttributeName, Attributes, Character, RaceId, RoleId, SkillId, TraitId,
 } from './character';
 export type { CreatureId, CreatureKind } from './creatures';
 export type {
-  Blessing, CarriedItem, InkEffect, Item, ItemClass, ItemId, ItemKind, Lore, PageEffect, Tier,
+  Blessing, CarriedItem, InkColour, InkEffect, Item, ItemClass, ItemId, ItemKind, Lore, Material, PageEffect, Tier,
 } from './items';
 export type { RngState, StreamName } from './rng';
 export type {

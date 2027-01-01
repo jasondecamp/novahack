@@ -1,3 +1,5 @@
+import type { ItemClass, ItemId } from './items';
+
 /**
  * What a kind of creature is. Creatures are data: the engine has no code for
  * any one of them, so the bestiary grows by adding rows.
@@ -22,17 +24,41 @@ export type CreatureKind = {
    * time; `still` does nothing until it is hurt, and hunts from then on.
    */
   behaviour: 'hunt' | 'erratic' | 'still';
-  /** The first level it turns up on. */
-  minDepth: number;
+  /**
+   * How hard it is. What turns up depends on how deep the level is and how
+   * far the player has come (`toughnessRange`).
+   */
+  toughness: number;
   /** How common it is among the kinds that can turn up. None, for one that is placed by hand. */
   weight: number;
+  /** How many turn up together, least and most, for a kind that keeps company. */
+  pack?: readonly [number, number];
   /** The experience killing one is worth. */
   experience: number;
+  /** Too small to have been carrying anything heavy: what it leaves on dying is only ever an ink or a page. */
+  small?: boolean;
+  /**
+   * The classes of thing it picks up when it comes across them. It fights
+   * with the best weapon and armour it has taken, and leaves it all on dying.
+   */
+  takes?: readonly ItemClass[];
+  /**
+   * What one of its kind may start out carrying: one time in `odds`, one of
+   * these weapons, and half as often one of these pieces of armour. Only
+   * what suits the creature is listed.
+   */
+  gear?: { odds: number; weapons: readonly ItemId[]; armour?: readonly ItemId[] };
   /**
    * The shapes it takes as it is hurt: at each third of its health lost it
    * becomes the next of these, fighting with that creature's numbers.
    */
   shifts?: readonly string[];
+  /**
+   * How its letter is drawn, beyond what its state does to it: `hollow` is
+   * an outline with nothing inside, `spectral` comes and goes, and `ink` is
+   * as heavy as type gets.
+   */
+  look?: 'hollow' | 'spectral' | 'ink';
 };
 
 /**
@@ -43,16 +69,18 @@ export const creatureKinds = {
   voidbug: {
     name: 'voidbug',
     glyph: 'x',
-    description: 'A skittering scrap of nothing. It is never quite where it was.',
+    description: 'A skittering scrap of nothing, never quite where it was. There is never only one.',
     hp: 3,
     speed: 130,
     damage: [1, 2],
     accuracy: 0,
     evasion: 4,
     behaviour: 'erratic',
-    minDepth: 1,
-    weight: 5,
+    toughness: 0,
+    weight: 3,
+    pack: [3, 5],
     experience: 3,
+    small: true,
   },
   hollowRat: {
     name: 'hollow rat',
@@ -64,9 +92,11 @@ export const creatureKinds = {
     accuracy: 1,
     evasion: 0,
     behaviour: 'hunt',
-    minDepth: 1,
+    toughness: 0,
     weight: 5,
     experience: 4,
+    small: true,
+    look: 'hollow',
   },
   husk: {
     name: 'husk',
@@ -78,9 +108,11 @@ export const creatureKinds = {
     accuracy: 1,
     evasion: 0,
     behaviour: 'still',
-    minDepth: 1,
+    toughness: 1,
     weight: 2,
     experience: 8,
+    gear: { odds: 4, weapons: ['dagger', 'club'], armour: ['paddedJacket'] },
+    look: 'hollow',
   },
   hollowWolf: {
     name: 'hollow wolf',
@@ -92,9 +124,10 @@ export const creatureKinds = {
     accuracy: 2,
     evasion: 1,
     behaviour: 'hunt',
-    minDepth: 2,
+    toughness: 2,
     weight: 4,
     experience: 10,
+    look: 'hollow',
   },
   spectre: {
     name: 'spectre',
@@ -106,9 +139,11 @@ export const creatureKinds = {
     accuracy: 3,
     evasion: 3,
     behaviour: 'hunt',
-    minDepth: 4,
+    toughness: 4,
     weight: 3,
     experience: 20,
+    takes: ['ink', 'page'],
+    look: 'spectral',
   },
   hollowGiant: {
     name: 'hollow giant',
@@ -120,9 +155,12 @@ export const creatureKinds = {
     accuracy: 2,
     evasion: 0,
     behaviour: 'hunt',
-    minDepth: 5,
+    toughness: 5,
     weight: 2,
     experience: 40,
+    takes: ['weapon', 'armour'],
+    gear: { odds: 3, weapons: ['club', 'mace'] },
+    look: 'hollow',
   },
   hollowKnight: {
     name: 'hollow knight',
@@ -134,9 +172,12 @@ export const creatureKinds = {
     accuracy: 4,
     evasion: 3,
     behaviour: 'hunt',
-    minDepth: 6,
+    toughness: 7,
     weight: 2,
     experience: 60,
+    takes: ['weapon', 'armour'],
+    gear: { odds: 2, weapons: ['shortSword', 'mace', 'greatsword'], armour: ['mailShirt', 'platedCoat'] },
+    look: 'hollow',
   },
   atrament: {
     name: 'Atrament',
@@ -148,14 +189,26 @@ export const creatureKinds = {
     accuracy: 3,
     evasion: 1,
     behaviour: 'hunt',
-    minDepth: 99,
+    toughness: 99,
     weight: 0,
     experience: 300,
+    look: 'ink',
     shifts: ['hollowWolf', 'hollowGiant'],
   },
 } as const satisfies Record<string, CreatureKind>;
 
 export type CreatureId = keyof typeof creatureKinds;
+
+/**
+ * How tough the creatures that turn up are, at the least and the most: the
+ * most is halfway between the level's depth and the player's level, and the
+ * least is a sixth of the depth. So a strong player meets harder things on
+ * an easy level, and the weakest things stop turning up far down.
+ */
+export const toughnessRange = (depth: number, playerLevel: number) => ({
+  least: Math.floor(depth / 6),
+  most: Math.floor((depth + playerLevel) / 2),
+});
 
 export const creatureIds = Object.keys(creatureKinds) as CreatureId[];
 

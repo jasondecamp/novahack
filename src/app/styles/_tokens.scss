@@ -9,7 +9,8 @@ $radius: 8px;
 $panel-width: 260px;
 $transition-default: 0.2s;
 
-$font-map: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+// A variable font, so that weight can carry state and change smoothly.
+$font-map: 'JetBrains Mono Variable', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 $font-body: system-ui, -apple-system, 'Segoe UI', sans-serif;
 $font-size-s: 12px;
 $font-size-m: 14px;

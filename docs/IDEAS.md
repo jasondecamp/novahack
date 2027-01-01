@@ -22,7 +22,7 @@ Ideas that aren't committed to. When one is adopted it moves to [PLAN.md](PLAN.m
 - **Item quality.** Items come in tiers (common, uncommon, rare, epic, legendary), which typography could show without a colour code.
 - **Writing on the floor.** The player writes words into the dungeon floor and creatures react to what they read. The words are real text in the world.
 - **Mixing.** Combine potions and other items to make new ones, with results that have to be discovered.
-- **Light and noise.** Carried light and the sound of actions decide what notices you, so sneaking is a way to play.
+- **Light.** Carried light decides how far off you are seen, alongside the noise you make (which is in PLAN.md), so sneaking is a way to play.
 - **Spreading terrain.** Fire, water, and gas move across a level and react with each other and with items.
 - **Factions.** Groups of creatures hold grudges and loyalties toward each other and toward the player.
 

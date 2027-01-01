@@ -40,8 +40,8 @@ export const createLore = (seed: number): Lore => {
   return { looks, known: {} };
 };
 
-// One in ten things is blessed and three in twenty cursed.
-const rollBlessing = (rng: RngState): Blessing => {
+/** One in ten things is blessed and three in twenty cursed. */
+export const rollBlessing = (rng: RngState): Blessing => {
   const roll = nextRandom(rng);
   if (roll < 0.1) return 'blessed';
   return roll < 0.25 ? 'cursed' : 'uncursed';
@@ -55,6 +55,43 @@ const rollTier = (rng: RngState, depth: number) => {
   let steps = 1;
   while (steps < 4 && nextRandom(rng) < 0.35) steps += 1;
   return better ? steps : -steps;
+};
+
+// The kinds that can turn up at a depth, and how likely each is for a role.
+// Weights are counted in tenths so that the sums stay whole.
+const kindsAt = (depth: number, favours: Record<string, number>, light = false) => {
+  const kinds = itemIds.filter((id) => {
+    const kind = itemKinds[id];
+    return kind.weight > 0 && kind.minDepth <= depth && (!light || kind.class === 'ink' || kind.class === 'page');
+  });
+  const weightOf = (id: ItemId) => Math.round(itemKinds[id].weight * (favours[itemKinds[id].class] ?? 1) * 10);
+  return { kinds, weightOf, total: kinds.reduce((sum, id) => sum + weightOf(id), 0) };
+};
+
+const rollKind = (rng: RngState, { kinds, weightOf, total }: ReturnType<typeof kindsAt>) => {
+  let roll = randomInt(rng, 0, total);
+  return kinds.find((id) => {
+    roll -= weightOf(id);
+    return roll < 0;
+  });
+};
+
+const isEquipment = (kind: ItemId) => itemKinds[kind].class === 'weapon' || itemKinds[kind].class === 'armour';
+
+/**
+ * What a creature leaves behind on dying, when it leaves anything: a thing
+ * such as the level itself might have held. From a `light` creature, too
+ * small to carry much, it is only ever an ink or a page.
+ */
+export const rollDrop = (
+  rng: RngState,
+  depth: number,
+  favours: Record<string, number> = {},
+  light = false,
+): Pick<Item, 'kind' | 'tier' | 'blessing'> | undefined => {
+  const kind = rollKind(rng, kindsAt(depth, favours, light));
+  if (kind == null) return undefined;
+  return { kind, tier: isEquipment(kind) ? rollTier(rng, depth) : 0, blessing: rollBlessing(rng) };
 };
 
 /**
@@ -71,11 +108,8 @@ export const stockLevel = (
   favours: Record<string, number> = {},
 ): Item[] => {
   const rng = createStream(seed, `items:${depth}`);
-  const kinds = itemIds.filter((id) => itemKinds[id].weight > 0 && itemKinds[id].minDepth <= depth);
-  // A role tilts what turns up toward its own kind of thing. Weights are
-  // counted in tenths so that the sums stay whole.
-  const weightOf = (id: ItemId) => Math.round(itemKinds[id].weight * (favours[itemKinds[id].class] ?? 1) * 10);
-  const total = kinds.reduce((sum, id) => sum + weightOf(id), 0);
+  // A role tilts what turns up toward its own kind of thing.
+  const table = kindsAt(depth, favours);
 
   const open: number[] = [];
   for (let y = 0; y < level.height; y += 1) {
@@ -86,18 +120,13 @@ export const stockLevel = (
 
   const items: Item[] = [];
   for (let made = 0; made < itemCount(depth) && open.length > 0; made += 1) {
-    let roll = randomInt(rng, 0, total);
-    const kind: ItemId | undefined = kinds.find((id) => {
-      roll -= weightOf(id);
-      return roll < 0;
-    });
+    const kind = rollKind(rng, table);
     const tile = open[randomInt(rng, 0, open.length)];
     if (kind == null || tile == null) continue;
-    const isEquipment = itemKinds[kind].class === 'weapon' || itemKinds[kind].class === 'armour';
     items.push({
       id: firstId + items.length,
       kind,
-      tier: isEquipment ? rollTier(rng, depth) : 0,
+      tier: isEquipment(kind) ? rollTier(rng, depth) : 0,
       blessing: rollBlessing(rng),
       x: tile % level.width,
       y: Math.floor(tile / level.width),

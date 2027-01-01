@@ -4,14 +4,16 @@ import {
 } from './character';
 import type { AttributeName, SkillId } from './character';
 import { creatureKind } from './creatures';
-import { generateLevel } from './generate';
-import { itemKinds, itemLetters } from './items';
+import { generateLevel, lastDepth } from './generate';
+import { itemKinds, letterFor } from './items';
 import type { CarriedItem, Item, ItemId } from './items';
-import { findTerrain, inBounds, isFixed, isVisible, setTerrain, terrainAt } from './level';
-import { populateLevel } from './populate';
+import { findTerrain, inBounds, isFixed, isVisible, setTerrain, terrainAt, tileIndex } from './level';
+import { populateLevel, spawnCreature } from './populate';
 import { createStream, nextRandom, randomInt } from './rng';
+import type { RngState } from './rng';
 import { lookFrom, sightRadius } from './sight';
-import { createLore, stockLevel } from './stock';
+import { loudness, quietened, stepsFrom } from './sound';
+import { createLore, rollBlessing, rollDrop, stockLevel } from './stock';
 import type { Actor, Command, GameEvent, GameOptions, GameState, Step } from './types';
 
 const normalSpeed = 100;
@@ -19,6 +21,21 @@ const normalSpeed = 100;
 const actionTime = 100;
 /** The player mends one point of health in this much game time. */
 const mendTime = 1000;
+/** A creature mends one point of health in this much game time. */
+const creatureMendTime = 2000;
+/**
+ * A new creature comes to the level one turn in this many: ordinarily, on
+ * the last two levels, and once the glyph is taken.
+ */
+const spawnOdds = { usual: 70, deep: 50, hunted: 25 } as const;
+/** The most steps a creature is given for the time the player was away from its level. */
+const catchUpSteps = 40;
+/** A creature that dies leaves a thing of its own one time in this many. */
+const dropOdds = 6;
+/** The most things a creature that takes things will carry. */
+const creatureLoad = 3;
+/** How many steps off a creature notices a thing it would take. */
+const takeReach = 5;
 /** Digging takes this many times as long as a step. */
 const digActions = 3;
 
@@ -50,18 +67,25 @@ export const fightingSkill = (state: GameState): SkillId => {
 
 /**
  * The numbers an actor fights with. A creature's are its kind's, or those of
- * the shape it has taken. The player's come from everything about them:
- * attributes, skill with what they hold, the thing itself and its tier,
- * armour and skill in it, blessings and curses, and traits.
+ * the shape it has taken, bettered by the best weapon and armour it has
+ * picked up. The player's come from everything about them: attributes,
+ * skill with what they hold, the thing itself and its tier, armour and skill
+ * in it, blessings and curses, and traits.
  */
 export const fighting = (state: GameState, actor: Actor) => {
   if (actor.id !== state.playerId) {
     const kind = creatureKind(actor.form ?? actor.kind);
-    return {
-      damage: kind?.damage ?? ([1, 1] as const),
-      accuracy: kind?.accuracy ?? 0,
-      evasion: kind?.evasion ?? 0,
-    };
+    let [low, high]: readonly [number, number] = kind?.damage ?? [1, 1];
+    let turned = 0;
+    (actor.carrying ?? []).forEach((item) => {
+      const held = itemKinds[item.kind];
+      if (held.class === 'weapon' && held.damage[1] + item.tier > high) {
+        low = Math.max(1, held.damage[0] + item.tier);
+        high = held.damage[1] + item.tier;
+      }
+      if (held.class === 'armour') turned = Math.max(turned, held.evasion + item.tier);
+    });
+    return { damage: [low, high] as const, accuracy: kind?.accuracy ?? 0, evasion: (kind?.evasion ?? 0) + turned };
   }
   const { attributes, skills, level } = state.growth;
   const weapon = equippedItem(state, 'weapon');
@@ -168,6 +192,24 @@ const gainExperience = (state: GameState, player: Actor, amount: number, events:
   }
 };
 
+// Some kinds of creature come with a weapon, and less often armour, of a
+// sort that suits them: plain work, as likely blessed or cursed as anything.
+const outfit = (state: Pick<GameState, 'nextItemId'>, creatures: readonly Actor[], rng: RngState) => {
+  creatures.forEach((creature) => {
+    const gear = creatureKind(creature.kind)?.gear;
+    if (gear == null) return;
+    const give = (kinds: readonly ItemId[]) => {
+      const kind = kinds[randomInt(rng, 0, kinds.length)];
+      if (kind == null) return;
+      const item: Item = { id: state.nextItemId, kind, tier: 0, blessing: rollBlessing(rng), x: creature.x, y: creature.y };
+      state.nextItemId += 1;
+      creature.carrying = [...(creature.carrying ?? []), item];
+    };
+    if (randomInt(rng, 0, gear.odds) === 0) give(gear.weapons);
+    if (gear.armour != null && randomInt(rng, 0, gear.odds * 2) === 0) give(gear.armour);
+  });
+};
+
 // Once the glyph is taken, every level the player comes to has filled up
 // again, and everything on it knows where they are.
 const rouseLevel = (state: GameState, refill: boolean) => {
@@ -178,6 +220,7 @@ const rouseLevel = (state: GameState, refill: boolean) => {
     const more = populateLevel({
       seed: state.seed,
       depth: state.depth,
+      playerLevel: state.growth.level,
       level,
       startX: player.x,
       startY: player.y,
@@ -191,6 +234,7 @@ const rouseLevel = (state: GameState, refill: boolean) => {
       creature.readyAt = player.readyAt;
     });
     state.nextActorId += more.length;
+    outfit(state, more, state.streams.play);
     state.actors.push(...more);
   }
   state.refilledHere = true;
@@ -198,6 +242,42 @@ const rouseLevel = (state: GameState, refill: boolean) => {
     if (actor === player) return;
     actor.aware = true;
     actor.provoked = true;
+    actor.asleep = false;
+  });
+};
+
+const strides: readonly Step[] = [-1, 0, 1];
+
+const walk = (state: GameState, actor: Actor, x: number, y: number, events: GameEvent[]) => {
+  events.push({ type: 'moved', actorId: actor.id, fromX: actor.x, fromY: actor.y, toX: x, toY: y });
+  actor.x = x;
+  actor.y = y;
+};
+
+// A step taken at random, if there is room where it would lead.
+const drift = (state: GameState, creature: Actor, events: GameEvent[]) => {
+  const rng = state.streams.play;
+  const dx = strides[randomInt(rng, 0, 3)] ?? 0;
+  const dy = strides[randomInt(rng, 0, 3)] ?? 0;
+  if ((dx !== 0 || dy !== 0) && canStand(state, creature.x + dx, creature.y + dy)) {
+    walk(state, creature, creature.x + dx, creature.y + dy, events);
+  }
+};
+
+// The creatures of a level the player has come back to are given something
+// for the time they were away: they have mended, and those that were up and
+// about have wandered from where they were left and lost the player's trail.
+const catchUp = (state: GameState, elapsed: number) => {
+  const player = getPlayer(state);
+  const mended = Math.floor(elapsed / creatureMendTime);
+  const turns = Math.min(catchUpSteps, Math.floor(elapsed / actionTime));
+  state.actors.forEach((creature) => {
+    if (creature === player) return;
+    creature.hp = Math.min(creature.maxHp, creature.hp + mended);
+    const still = creatureKind(creature.form ?? creature.kind)?.behaviour === 'still' && !creature.provoked;
+    if (creature.asleep || still || turns === 0) return;
+    delete creature.heard;
+    for (let turn = 0; turn < turns; turn += 1) drift(state, creature, []);
   });
 };
 
@@ -211,6 +291,7 @@ const changeLevel = (state: GameState, depth: number, from: 'above' | 'below') =
     actors: state.actors.filter((actor) => actor !== player),
     items: state.items,
     refilled: state.refilledHere,
+    leftAt: player.readyAt,
   };
 
   const kept = state.floors[depth];
@@ -226,7 +307,9 @@ const changeLevel = (state: GameState, depth: number, from: 'above' | 'below') =
     state.refilledHere = kept.refilled;
   } else {
     const made = generateLevel(state.seed, depth);
-    const creatures = populateLevel({ seed: state.seed, depth, ...made, firstId: state.nextActorId });
+    const creatures = populateLevel({
+      seed: state.seed, depth, playerLevel: state.growth.level, ...made, firstId: state.nextActorId,
+    });
     creatures.forEach((creature) => {
       creature.readyAt = player.readyAt;
     });
@@ -235,6 +318,7 @@ const changeLevel = (state: GameState, depth: number, from: 'above' | 'below') =
     state.actors = [player, ...creatures];
     state.items = stockLevel(state.seed, depth, made.level, state.nextItemId, roles[state.character.role].favours);
     state.nextItemId += state.items.length;
+    outfit(state, creatures, createStream(state.seed, `gear:${depth}`));
     state.refilledHere = false;
   }
   state.depth = depth;
@@ -259,6 +343,7 @@ const changeLevel = (state: GameState, depth: number, from: 'above' | 'below') =
       if (moved) break;
     }
   }
+  if (kept != null) catchUp(state, player.readyAt - kept.leftAt);
   if (holdsGlyph(state)) rouseLevel(state, true);
   refreshSight(state);
 };
@@ -287,26 +372,23 @@ export const createGame = (options: GameOptions): GameState => {
     maxHp: health,
     provoked: false,
     aware: true,
+    asleep: false,
   };
-  const creatures = populateLevel({ seed, depth, ...made, firstId: player.id + 1 });
+  const creatures = populateLevel({ seed, depth, playerLevel: 1, ...made, firstId: player.id + 1 });
   const items = stockLevel(seed, depth, made.level, 1, role.favours);
 
-  // What the role starts out with, in hand and on where it should be.
+  // What the role starts out with, in hand and on where it should be. Things
+  // that are alike go under one letter.
   const equipped: GameState['equipped'] = {};
-  const inventory: CarriedItem[] = role.kit.map((entry, index) => {
+  const inventory: CarriedItem[] = [];
+  role.kit.forEach((entry, index) => {
     const kind = entry.kind as ItemId;
-    const item: CarriedItem = {
-      id: 1 + items.length + index,
-      kind,
-      tier: 0,
-      blessing: 'uncursed',
-      x: player.x,
-      y: player.y,
-      letter: itemLetters.charAt(index),
-    };
+    const blessing = 'uncursed';
+    const letter = letterFor(inventory, { kind, blessing }) ?? '?';
+    const item: CarriedItem = { id: 1 + items.length + index, kind, tier: 0, blessing, x: player.x, y: player.y, letter };
     const itemClass = itemKinds[kind].class;
     if ('equip' in entry && (itemClass === 'weapon' || itemClass === 'armour')) equipped[itemClass] = item.id;
-    return item;
+    inventory.push(item);
   });
 
   const zeroes = () => Object.fromEntries(attributeNames.map((name) => [name, 0])) as Record<AttributeName, number>;
@@ -345,6 +427,7 @@ export const createGame = (options: GameOptions): GameState => {
     deepest: depth,
     cheated: false,
   };
+  outfit(state, creatures, createStream(seed, `gear:${depth}`));
   refreshSight(state);
   return state;
 };
@@ -358,17 +441,61 @@ const shift = (creature: Actor, events: GameEvent[]) => {
   if (form == null || form === creature.form) return;
   creature.form = form;
   creature.speed = creatureKind(form)?.speed ?? creature.speed;
+  creature.glyph = creatureKind(form)?.glyph ?? creature.glyph;
   events.push({ type: 'shifted', actorId: creature.id, kind: creature.kind, form });
 };
 
+// A sound is made. Every waking creature it reaches turns toward where it
+// came from; hearing the player is not the same as having noticed them. The
+// sleeping hear nothing, unless the sound is one that `wakes`.
+const makeNoise = (state: GameState, x: number, y: number, reach: number, events: GameEvent[], wakes = false) => {
+  events.push({ type: 'noise', x, y, reach });
+  const steps = stepsFrom(state.level, x, y, reach);
+  state.actors.forEach((actor) => {
+    if (actor.id === state.playerId || (steps[tileIndex(state.level, actor.x, actor.y)] ?? -1) < 0) return;
+    if (wakes) actor.asleep = false;
+    if (!actor.asleep) actor.heard = { x, y };
+  });
+};
+
+// The noise of something the player does that care can quieten.
+const makeQuietNoise = (state: GameState, player: Actor, reach: number, events: GameEvent[]) => {
+  makeNoise(state, player.x, player.y, quietened(reach, state.growth.skills.stealth), events);
+};
+
+// What a creature leaves where it dies: everything it had picked up, what it
+// was guarding, and now and then a thing of its own.
+const leave = (state: GameState, creature: Actor, events: GameEvent[]) => {
+  const kind = creatureKind(creature.kind);
+  const left: Item[] = [...(creature.carrying ?? [])];
+  const make = (thing: Pick<Item, 'kind' | 'tier' | 'blessing'>) => {
+    left.push({ id: state.nextItemId, kind: thing.kind, tier: thing.tier, blessing: thing.blessing, x: creature.x, y: creature.y });
+    state.nextItemId += 1;
+  };
+  if (creature.kind === 'atrament') make({ kind: 'glyph', tier: 0, blessing: 'uncursed' });
+  // A level drawn by hand holds only what was put there.
+  const placed = kind != null && kind.weight > 0 && state.level.closed !== true;
+  if (placed && randomInt(state.streams.play, 0, dropOdds) === 0) {
+    const drop = rollDrop(state.streams.play, state.depth, roles[state.character.role].favours, kind.small === true);
+    if (drop != null) make(drop);
+  }
+  left.forEach((item) => {
+    item.x = creature.x;
+    item.y = creature.y;
+    state.items.push(item);
+    events.push({ type: 'left', item, x: creature.x, y: creature.y });
+  });
+};
+
 // Takes health from someone. One whose health runs out dies: a creature is
-// removed from the level and leaves what it was guarding, and the player's
-// death ends the run.
+// removed from the level, leaving what it had, and the sound of it wakes
+// whatever sleeps nearby. The player's death ends the run.
 const hurt = (state: GameState, attacker: Actor, defender: Actor, damage: number, events: GameEvent[]) => {
   const player = getPlayer(state);
   defender.hp -= damage;
   defender.provoked = true;
   defender.aware = true;
+  defender.asleep = false;
   if (defender.hp > 0) {
     shift(defender, events);
     return;
@@ -379,10 +506,8 @@ const hurt = (state: GameState, attacker: Actor, defender: Actor, damage: number
     return;
   }
   state.actors = state.actors.filter((actor) => actor !== defender);
-  if (defender.kind === 'atrament') {
-    state.items.push({ id: state.nextItemId, kind: 'glyph', tier: 0, blessing: 'uncursed', x: defender.x, y: defender.y });
-    state.nextItemId += 1;
-  }
+  leave(state, defender, events);
+  makeNoise(state, defender.x, defender.y, loudness.death, events, true);
   if (attacker !== player) return;
   state.kills += 1;
   if (has(state, 'feeding')) player.hp = Math.min(player.maxHp, player.hp + 2);
@@ -418,6 +543,8 @@ const attack = (state: GameState, attacker: Actor, defender: Actor, events: Game
     damage,
   });
   defender.aware = true;
+  defender.asleep = false;
+  makeNoise(state, defender.x, defender.y, loudness.fight, events);
 
   if (byPlayer && hit) {
     train(state, fightingSkill(state), 1, events);
@@ -428,12 +555,6 @@ const attack = (state: GameState, attacker: Actor, defender: Actor, events: Game
     exercise(state, player, hit ? 'constitution' : 'dexterity', events);
   }
   if (hit) hurt(state, attacker, defender, damage, events);
-};
-
-const walk = (state: GameState, actor: Actor, x: number, y: number, events: GameEvent[]) => {
-  events.push({ type: 'moved', actorId: actor.id, fromX: actor.x, fromY: actor.y, toX: x, toY: y });
-  actor.x = x;
-  actor.y = y;
 };
 
 const carried = (state: GameState, id: number) => state.inventory.find((item) => item.id === id);
@@ -552,6 +673,7 @@ const blast = (state: GameState, player: Actor, item: CarriedItem, dx: Step, dy:
   const y = player.y + dy * 2;
   consume(state, item);
   events.push({ type: 'blasted', x, y, radius: 1 });
+  makeNoise(state, x, y, loudness.blast, events, true);
   for (let by = y - 1; by <= y + 1; by += 1) {
     for (let bx = x - 1; bx <= x + 1; bx += 1) {
       if (!inBounds(state.level, bx, by)) continue;
@@ -642,7 +764,8 @@ const act = (state: GameState, player: Actor, command: Command, events: GameEven
   if (command.type === 'pickUp') {
     const here = state.items.filter((item) => item.x === player.x && item.y === player.y);
     const item = here[here.length - 1];
-    const letter = [...itemLetters].find((free) => !state.inventory.some((held) => held.letter === free));
+    // A thing like one already carried goes under that one's letter.
+    const letter = item == null ? undefined : letterFor(state.inventory, item);
     if (item == null || letter == null) {
       events.push({ type: 'refused', reason: item == null ? 'nothingHere' : 'handsFull' });
       return 0;
@@ -675,6 +798,7 @@ const act = (state: GameState, player: Actor, command: Command, events: GameEven
       walk(state, player, x, y, events);
       refreshSight(state);
       events.push({ type: 'sightChanged' });
+      makeQuietNoise(state, player, loudness.step, events);
       return 1;
     }
 
@@ -683,6 +807,7 @@ const act = (state: GameState, player: Actor, command: Command, events: GameEven
       events.push({ type: 'refused', reason: 'noTool' });
       return 0;
     }
+    makeNoise(state, player.x, player.y, loudness.dig, events);
     if (isFixed(state.level, x, y)) {
       events.push({ type: 'resisted', x, y });
       return digActions;
@@ -741,6 +866,8 @@ const act = (state: GameState, player: Actor, command: Command, events: GameEven
     if (!unequip(state, slot, events)) return 1;
     state.equipped[slot] = item.id;
     events.push({ type: 'equipped', item, slot });
+    // A cursed thing makes itself known as soon as it is in use.
+    if (item.blessing === 'cursed') events.push({ type: 'bound', item, slot });
     return 1;
   }
 
@@ -753,13 +880,76 @@ const act = (state: GameState, player: Actor, command: Command, events: GameEven
   return 1;
 };
 
-const steps: readonly Step[] = [-1, 0, 1];
+/** A creature gives up on a sound it would have to go further than this to reach. */
+const searchReach = 40;
+
+/** The commands that handle a thing, which makes a little noise. */
+const handling: ReadonlySet<Command['type']> = new Set(['pickUp', 'drop', 'drink', 'read', 'wield', 'wear', 'takeOff']);
+
+// Takes a step along the shortest way round to a place, if the creature is
+// more than `stop` steps from it and no more than `reach`. Says whether it
+// is still on its way there, which it is even when the way is blocked.
+const approach = (
+  state: GameState, creature: Actor, to: { x: number; y: number }, reach: number, stop: number, events: GameEvent[],
+) => {
+  const steps = stepsFrom(state.level, to.x, to.y, reach, creature);
+  const here = steps[tileIndex(state.level, creature.x, creature.y)] ?? -1;
+  if (here <= stop) return false;
+  let nearest: { x: number; y: number; left: number } | undefined;
+  strides.forEach((dy) => strides.forEach((dx) => {
+    const x = creature.x + dx;
+    const y = creature.y + dy;
+    const left = steps[tileIndex(state.level, x, y)] ?? -1;
+    if (left < 0 || left >= here || !canStand(state, x, y)) return;
+    if (nearest == null || left < nearest.left) nearest = { x, y, left };
+  }));
+  if (nearest != null) walk(state, creature, nearest.x, nearest.y, events);
+  return true;
+};
+
+// A creature picks up the topmost thing of a class it likes from where it
+// stands. Says whether it did.
+const takeHere = (state: GameState, creature: Actor, likes: readonly string[], events: GameEvent[]) => {
+  let found: Item | undefined;
+  state.items.forEach((item) => {
+    if (item.x === creature.x && item.y === creature.y && likes.includes(itemKinds[item.kind].class)) found = item;
+  });
+  if (found == null) return false;
+  const item = found;
+  state.items = state.items.filter((other) => other !== item);
+  creature.carrying = [...(creature.carrying ?? []), item];
+  events.push({ type: 'taken', actorId: creature.id, kind: creature.kind, item, x: creature.x, y: creature.y });
+  return true;
+};
+
+// With nothing to fight and nothing to go and look at, a creature that takes
+// things goes for the nearest thing it likes within a few steps, and picks
+// it up on reaching it. Says whether that was its turn.
+const forage = (state: GameState, creature: Actor, likes: readonly string[], events: GameEvent[]) => {
+  if ((creature.carrying?.length ?? 0) >= creatureLoad) return false;
+  if (takeHere(state, creature, likes, events)) return true;
+  const near = state.items.filter((item) =>
+    likes.includes(itemKinds[item.kind].class) &&
+    Math.max(Math.abs(item.x - creature.x), Math.abs(item.y - creature.y)) <= takeReach);
+  if (near.length === 0) return false;
+  const steps = stepsFrom(state.level, creature.x, creature.y, takeReach);
+  let nearest: { item: Item; away: number } | undefined;
+  near.forEach((item) => {
+    const away = steps[tileIndex(state.level, item.x, item.y)] ?? -1;
+    if (away > 0 && (nearest == null || away < nearest.away)) nearest = { item, away };
+  });
+  if (nearest == null) return false;
+  approach(state, creature, nearest.item, takeReach, 0, events);
+  takeHere(state, creature, likes, events);
+  return true;
+};
 
 // A creature's turn. Sight is symmetric, so a creature can see the player
 // exactly when the player can see it; whether it notices them depends on
 // how near they are and how quietly they move. Once the glyph is taken,
 // everything knows where the player is, seen or not.
 const takeTurn = (state: GameState, creature: Actor, player: Actor, events: GameEvent[]) => {
+  if (creature.asleep) return;
   const kind = creatureKind(creature.form ?? creature.kind);
   const rng = state.streams.play;
   const hunted = holdsGlyph(state);
@@ -770,6 +960,8 @@ const takeTurn = (state: GameState, creature: Actor, player: Actor, events: Game
   if (hunted || (roused && inSight && distance <= notices)) creature.aware = true;
   const sees = roused && creature.aware && (hunted || (inSight && distance <= sightRadius));
   const astray = kind?.behaviour === 'erratic' && nextRandom(rng) < 0.5;
+  // What it can see, it need not listen for: it will go to where it last saw them.
+  if (sees) creature.heard = { x: player.x, y: player.y };
 
   if (sees && !astray) {
     if (distance <= 1) {
@@ -778,7 +970,7 @@ const takeTurn = (state: GameState, creature: Actor, player: Actor, events: Game
     }
     // Step to whichever free tile is nearest the player, if any is nearer than here.
     let best: { x: number; y: number; score: number } | undefined;
-    steps.forEach((dy) => steps.forEach((dx) => {
+    strides.forEach((dy) => strides.forEach((dx) => {
       const x = creature.x + dx;
       const y = creature.y + dy;
       if ((dx === 0 && dy === 0) || !canStand(state, x, y)) return;
@@ -789,13 +981,50 @@ const takeTurn = (state: GameState, creature: Actor, player: Actor, events: Game
     return;
   }
 
+  // It heard something, or lost sight of what it was after: it goes to look,
+  // by the shortest way round, and gives up on finding nothing there.
+  if (roused && !astray && creature.heard != null) {
+    if (approach(state, creature, creature.heard, searchReach, 1, events)) return;
+    delete creature.heard;
+  }
+
+  // A creature in a fight leaves things where they lie; one at a loose end doesn't.
+  const likes: readonly string[] | undefined = kind?.takes;
+  if (roused && !astray && likes != null && forage(state, creature, likes, events)) return;
+
   // Unaware, out of sight, or astray: it drifts a step at random half the
   // time. A creature keeping still stays where it is.
   if (!roused || nextRandom(rng) < 0.5) return;
-  const dx = steps[randomInt(rng, 0, 3)] ?? 0;
-  const dy = steps[randomInt(rng, 0, 3)] ?? 0;
-  if ((dx !== 0 || dy !== 0) && canStand(state, creature.x + dx, creature.y + dy)) {
-    walk(state, creature, creature.x + dx, creature.y + dy, events);
+  drift(state, creature, events);
+};
+
+// Now and then something new comes to the level, out of the player's sight
+// and already awake: more often far down, and more often still once the
+// glyph is taken.
+const spawnOver = (state: GameState, player: Actor, turns: number) => {
+  if (state.level.closed === true) return;
+  let odds: number = state.depth >= lastDepth - 1 ? spawnOdds.deep : spawnOdds.usual;
+  if (holdsGlyph(state)) odds = spawnOdds.hunted;
+  for (let turn = 0; turn < turns; turn += 1) {
+    if (randomInt(state.streams.play, 0, odds) !== 0) continue;
+    const come = spawnCreature({
+      rng: state.streams.play,
+      depth: state.depth,
+      playerLevel: state.growth.level,
+      level: state.level,
+      taken: state.actors,
+      firstId: state.nextActorId,
+    });
+    come.forEach((creature) => {
+      creature.readyAt = player.readyAt;
+      if (holdsGlyph(state)) {
+        creature.aware = true;
+        creature.provoked = true;
+      }
+    });
+    state.nextActorId += come.length;
+    outfit(state, come, state.streams.play);
+    state.actors.push(...come);
   }
 };
 
@@ -834,11 +1063,22 @@ export const step = (state: GameState, command: Command): GameEvent[] => {
   const player = getPlayer(state);
   const actions = act(state, player, command, events);
   if (actions === 0 || state.over != null) return events;
+  if (handling.has(command.type)) makeQuietNoise(state, player, loudness.handle, events);
 
   const before = player.readyAt;
   player.readyAt += timeFor(state, player) * actions;
   runOthers(state, player, events);
   state.time = player.readyAt;
+  if (state.over == null) {
+    const since = (span: number) => Math.floor(player.readyAt / span) - Math.floor(before / span);
+    const mended = since(creatureMendTime);
+    if (mended > 0) {
+      state.actors.forEach((actor) => {
+        if (actor !== player) actor.hp = Math.min(actor.maxHp, actor.hp + mended);
+      });
+    }
+    spawnOver(state, player, since(actionTime));
+  }
   const every = mendingTime(state);
   if (state.over == null && every != null) {
     const mended = Math.floor(player.readyAt / every) - Math.floor(before / every);

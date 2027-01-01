@@ -6,8 +6,10 @@ import styles from './Sheet.module.scss';
 
 /**
  * Who the player is, and how they are: their name, what they are, and their
- * health, always. The rest of what they have become (attributes, skills,
- * traits) opens on request, and says so when there are points to spend.
+ * health, always, with the three numbers they fight by, so that changing what
+ * they hold or wear shows at once. The rest of what they have become (attributes, skills,
+ * traits) opens on request, and says so when there is a point that can be
+ * spent now: a skill point waits until some skill has been used enough.
  */
 export const Sheet = () => {
   const store = useGameStore();
@@ -15,7 +17,16 @@ export const Sheet = () => {
   const [open, setOpen] = useState(false);
   const { character, attributes, attributePoints, skillPoints, ending, hp, maxHp } = snapshot;
   const playing = ending == null;
-  const points = attributePoints + skillPoints;
+  const ready = snapshot.skills.filter((skill) => skill.canAdvance).length;
+  const canRaise = attributeNames.some((name) => attributes[name] < attributeRange.most);
+  // Only what can be spent this moment is worth calling the player over for.
+  const points = (canRaise ? attributePoints : 0) + Math.min(skillPoints, ready);
+  let skillNote = '';
+  if (skillPoints > 0) {
+    skillNote = ready > 0
+      ? ` (${skillPoints} to spend)`
+      : ` (${skillPoints} ${skillPoints === 1 ? 'point' : 'points'} kept: no skill is ready yet)`;
+  }
 
   return (
     <section className={styles.sheet} aria-label='Character'>
@@ -28,6 +39,20 @@ export const Sheet = () => {
         <span>Health {hp} of {maxHp}</span>
         <meter className={styles.meter} min={0} max={maxHp} low={maxHp / 4} value={hp} aria-label='Health' />
       </div>
+      <dl className={styles.fighting}>
+        <div className={styles.figure}>
+          <dt>Damage</dt>
+          <dd>{snapshot.damage[0]} to {snapshot.damage[1]}</dd>
+        </div>
+        <div className={styles.figure} title='Each point is 5% more of your blows landing.'>
+          <dt>Accuracy</dt>
+          <dd>{snapshot.accuracy}</dd>
+        </div>
+        <div className={styles.figure} title='Each point is 5% fewer blows landing on you.'>
+          <dt>Defence</dt>
+          <dd>{snapshot.defence}</dd>
+        </div>
+      </dl>
       <button type='button' className={styles.toggle} aria-expanded={open} onClick={() => setOpen(!open)}>
         {open ? 'Hide details' : 'Details'}
         {points > 0 && ` (${points} ${points === 1 ? 'point' : 'points'} to spend)`}
@@ -36,7 +61,7 @@ export const Sheet = () => {
       {open && (
         <>
           <p className={styles.line}>
-            Experience {snapshot.experience.have} of {snapshot.experience.need}. Blows do {snapshot.damage[0]} to {snapshot.damage[1]}.
+            Experience {snapshot.experience.have} of {snapshot.experience.need}.
           </p>
 
           <h3 className={styles.subheading}>
@@ -56,15 +81,17 @@ export const Sheet = () => {
             ))}
           </ul>
 
-          <h3 className={styles.subheading}>
-            Skills{skillPoints > 0 && ` (${skillPoints} to spend)`}
+          <h3 className={styles.subheading} title='A skill can be advanced once it has been used enough to fill its bar.'>
+            Skills{skillNote}
           </h3>
           <ul className={styles.list}>
             {snapshot.skills.map((skill) => (
               <li key={skill.id} className={styles.row}>
                 <span className={styles.name}>{skills[skill.id]}</span>
-                <span>{skill.rank}{skill.rank === skill.cap ? ' (as far as it goes)' : ''}</span>
-                {skill.rank !== skill.cap && (
+                <span>{skill.rank}</span>
+                {skill.rank === skill.cap ? (
+                  <span className={styles.capped} title='As far as your role takes this skill.'>most</span>
+                ) : (
                   <progress
                     className={styles.progress}
                     value={skill.progress}

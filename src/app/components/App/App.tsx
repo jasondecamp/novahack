@@ -18,6 +18,7 @@ import { GameOver } from '../GameOver/GameOver';
 import { Inspector } from '../Inspector/Inspector';
 import { Inventory } from '../Inventory/Inventory';
 import { KeyBindings } from '../KeyBindings/KeyBindings';
+import { Legend } from '../Legend/Legend';
 import { MapView } from '../MapView/MapView';
 import { Messages } from '../Messages/Messages';
 import { Records } from '../Records/Records';
@@ -145,6 +146,7 @@ export const App = ({ game, seed, depth, random }: AppProps) => {
               Click the map to play. Walk into a creature to attack it. Pick things up with the comma, and see
               the key bindings for what to do with them. Stairs lead down (&gt;) and back up (&lt;).
             </p>
+            <Legend />
           </div>
           <div className={styles.side}>
             <Sheet />

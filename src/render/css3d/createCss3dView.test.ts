@@ -124,15 +124,25 @@ describe('createCss3dView', () => {
     expect(container.querySelectorAll('.nh-player')).toHaveLength(1);
   });
 
-  it('lays things on the floor, and redraws the whole level when it is revealed at once', () => {
+  it('floats a thing over its tile, hides it under whoever stands there, and redraws the whole level when it is revealed at once', () => {
     const { state, container, view } = start(2, 1);
     placeItem(state, 'inkOfMending', 3, 1);
+    placeItem(state, 'dagger', 3, 1);
     const page = giveItem(state, 'pageOfMapping');
     view.draw(state);
-    expect(layerText(state, 'floor', 1).startsWith(' ..!')).toBe(true);
-    view.apply(state, step(state, { type: 'move', dx: 1, dy: 0 }));
-    view.apply(state, step(state, { type: 'pickUp' }));
+    // The floor under a thing is plain floor; the thing is an element of its own, and only the topmost shows.
     expect(layerText(state, 'floor', 1).startsWith(' ...')).toBe(true);
+    const things = () => [...container.querySelectorAll<HTMLElement>('.nh-thing')];
+    expect(things().map((thing) => thing.textContent)).toEqual([')']);
+    expect(things()[0]?.querySelector('.nh-float')).not.toBeNull();
+    expect(things()[0]).not.toHaveClass('nh-covered');
+
+    view.apply(state, step(state, { type: 'move', dx: 1, dy: 0 }));
+    expect(things()[0]).toHaveClass('nh-covered');
+    view.apply(state, step(state, { type: 'pickUp' }));
+    expect(things().map((thing) => thing.textContent)).toEqual(['!']);
+    view.apply(state, step(state, { type: 'pickUp' }));
+    expect(things()).toEqual([]);
     expectInStep(container, state);
 
     view.apply(state, step(state, { type: 'read', item: page.id }));
@@ -140,6 +150,16 @@ describe('createCss3dView', () => {
     expect(layerText(state, 'floor', 8).trim()).toHaveLength(22);
     expect(layerText(state, 'floor', 6)).toContain('>');
     expectInStep(container, state);
+  });
+
+  it('shows a thing the player remembers faintly, and none they have never seen', () => {
+    const { state, container, view } = start(1, 1);
+    placeItem(state, 'dagger', 2, 1);
+    placeItem(state, 'club', 17, 5);
+    view.draw(state);
+    expect(container.querySelectorAll('.nh-thing')).toHaveLength(1);
+    for (let moves = 0; moves < 20; moves += 1) view.apply(state, step(state, { type: 'move', dx: 1, dy: 0 }));
+    expect(container.querySelector('.nh-thing')).toHaveClass('nh-remembered');
   });
 
   it('marks what is remembered but out of sight', () => {
@@ -333,6 +353,105 @@ describe('createCss3dView', () => {
     state.over = { outcome: 'died', killedBy: 'voidbug' };
     view.draw(state);
     expect(container.querySelector<HTMLElement>('.nh-player')?.hidden).toBe(false);
+  });
+
+  it('sets a creature as its kind is, whatever its state, and shakes it when a blow lands', () => {
+    const { state, container, view } = start(5, 6);
+    const knight = addCreature(state, 'hollowKnight', 7, 6);
+    knight.speed = 1;
+    knight.hp = 3000;
+    knight.maxHp = 3000;
+    const bug = addCreature(state, 'voidbug', 5, 8);
+    bug.aware = false;
+    bug.asleep = true;
+    bug.speed = 1;
+    view.draw(state);
+    const [first, second] = [...container.querySelectorAll<HTMLElement>('.nh-actor:not(.nh-player)')];
+    if (first == null || second == null) throw new Error('Expected two creatures.');
+
+    expect(first).toHaveClass('nh-hollow');
+    expect(first.style.fontWeight).toBe('600');
+    expect(first.style.fontStyle).toBe('');
+    expect(first.style.getPropertyValue('-webkit-text-stroke-width')).toBe('0.075em');
+    expect(second).not.toHaveClass('nh-hollow');
+    expect(second).toHaveClass('nh-asleep');
+
+    // Hurt, it is set as it was; and a blow that lands shakes it.
+    knight.hp = 1200;
+    const events = step(state, { type: 'wait' });
+    view.apply(state, [...events, {
+      type: 'attacked', attackerId: 1, attackerKind: 'player', defenderId: knight.id, defenderKind: 'hollowKnight',
+      x: 7, y: 6, hit: true, damage: 1,
+    }]);
+    expect(first.style.fontWeight).toBe('600');
+    expect(first).toHaveClass('nh-struck');
+    expect(second).not.toHaveClass('nh-struck');
+    expect(container.querySelector<HTMLElement>('.nh-player')?.style.fontWeight).toBe('800');
+  });
+
+  it('shrinks a creature that dies in sight out of the world, then clears it away', () => {
+    vi.useFakeTimers();
+    const { state, container, view } = start(5, 6);
+    const rat = addCreature(state, 'hollowRat', 6, 6);
+    rat.hp = 1;
+    getPlayer(state).hp = 999;
+    state.growth.attributes.dexterity = 18;
+    view.draw(state);
+    for (let blow = 0; blow < 60 && state.actors.includes(rat); blow += 1) {
+      view.apply(state, step(state, { type: 'move', dx: 1, dy: 0 }));
+    }
+    expect(container.querySelectorAll('.nh-actor:not(.nh-player)')).toHaveLength(0);
+    expect(container.querySelector('.nh-fallen .nh-dying')?.textContent).toBe('r');
+    expect(container.querySelector('.nh-burst.nh-quick')).not.toBeNull();
+    vi.runAllTimers();
+    expect(container.querySelector('.nh-fallen')).toBeNull();
+    expect(container.querySelector('.nh-burst')).toBeNull();
+    vi.useRealTimers();
+  });
+
+  it('changes a shapeshifter\'s letter part-way through its change of shape', () => {
+    vi.useFakeTimers();
+    const { state, container, view } = start(5, 6);
+    const atrament = addCreature(state, 'atrament', 6, 6);
+    atrament.speed = 1;
+    atrament.hp = 47;
+    getPlayer(state).hp = 999;
+    state.growth.attributes.dexterity = 18;
+    view.draw(state);
+    const letter = () => container.querySelector<HTMLElement>('.nh-actor:not(.nh-player)');
+    for (let blow = 0; blow < 60 && atrament.form == null; blow += 1) {
+      view.apply(state, step(state, { type: 'move', dx: 1, dy: 0 }));
+    }
+    expect(atrament.glyph).toBe('d');
+    expect(letter()?.classList.contains('nh-morph')).toBe(true);
+    expect(letter()?.textContent).toBe('&');
+    vi.runAllTimers();
+    expect(letter()?.textContent).toBe('d');
+    vi.useRealTimers();
+  });
+
+  it('sets things by their quality, makes the glyph glow, and sets every wall alike', () => {
+    const { state, container, view } = start(5, 6);
+    placeItem(state, 'greatsword', 6, 6, { tier: 4 });
+    placeItem(state, 'dagger', 7, 6, { tier: -2 });
+    placeItem(state, 'inkOfMending', 8, 6);
+    placeItem(state, 'glyph', 9, 6);
+    view.draw(state);
+    const things = [...container.querySelectorAll<HTMLElement>('.nh-thing')];
+    expect(things.map((thing) => `${thing.textContent} ${thing.style.fontWeight}`)).toEqual([') 800', ') 200', '! 400', '* 800']);
+    expect(things.map((thing) => thing.classList.contains('nh-glow'))).toEqual([false, false, false, true]);
+    // Each is the colour of what it is made of, and an ink the colour this run deals it.
+    expect(things.map((thing) => thing.style.color)).toEqual([
+      'var(--nh-thing-iron)', 'var(--nh-thing-iron)', `var(--nh-thing-${state.lore.looks.inkOfMending})`, 'var(--nh-thing-gold)',
+    ]);
+    // The stairs stand out too.
+    expect([...container.querySelectorAll('.nh-floor .nh-w700')].map((span) => span.textContent)).toContain('<');
+
+    // A wall that can't be broken looks like one that can.
+    container.querySelectorAll('.nh-top span, .nh-strip span, .nh-side span').forEach((span) => {
+      expect(span.className).not.toMatch(/nh-(w\d+|solid)/);
+    });
+    expectInStep(container, state);
   });
 
   it('removes everything on destroy', () => {
