@@ -28,6 +28,7 @@ export const Sheet = () => {
   const snapshot = useGameSnapshot();
   const [open, setOpen] = useState(false);
   const { character, attributes, attributePoints, skillPoints, ending, hp, maxHp, hunger } = snapshot;
+  const share = maxHp > 0 ? Math.min(1, Math.max(0, hp / maxHp)) : 0;
   const states = snapshot.holdsGlyph ? ['Carrying the glyph', ...snapshot.states] : snapshot.states;
   // Going hungry is set apart from the other states, and the worse it is the more so.
   const want = hunger === 'hungry' ? styles.warning : styles.danger;
@@ -56,7 +57,17 @@ export const Sheet = () => {
           <dt>Health</dt>
           <dd>{hp} of {maxHp}</dd>
         </div>
-        <meter className={styles.meter} min={0} max={maxHp} low={maxHp / 4} value={hp} aria-label='Health' />
+        {/* A plain rectangle, filled as far as there is health left, as the bars over the map are. The one sanctioned inline style here is how far. */}
+        <div
+          className={classNames(styles.meter, share <= 0.25 ? styles.poor : share <= 0.5 && styles.fair)}
+          role='meter'
+          aria-label='Health'
+          aria-valuemin={0}
+          aria-valuemax={maxHp}
+          aria-valuenow={hp}
+        >
+          <div className={styles.fill} style={{ width: `${share * 100}%` }} />
+        </div>
         {states.length > 0 && (
           <div className={styles.pair}>
             <dt>State</dt>
@@ -98,10 +109,6 @@ export const Sheet = () => {
         <div className={styles.pair}>
           <dt>Turn</dt>
           <dd>{Math.floor(snapshot.time / 100)}</dd>
-        </div>
-        <div className={styles.pair}>
-          <dt>Seed</dt>
-          <dd>{snapshot.seed}</dd>
         </div>
       </dl>
       <button type='button' className={styles.toggle} aria-expanded={open} onClick={() => setOpen(!open)}>

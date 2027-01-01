@@ -175,6 +175,7 @@ describe('the character sheet', () => {
     render(<App game={state} random={sequence(0)} />);
     // Health is always in view; the rest opens on request, and says when there is something to spend.
     expect(statusValue('Health')).toBe('24 of 24');
+    expect(within(sheet()).getByRole('meter', { name: 'Health' })).toHaveAttribute('aria-valuenow', '24');
     expect(sheet()).not.toHaveTextContent('Attributes');
     expect(within(sheet()).getByRole('button', { name: 'Details (2 points to spend)' })).toHaveAttribute('aria-expanded', 'false');
     await openDetails(user);
