@@ -1,9 +1,11 @@
-import type { ItemClass } from '../engine';
+import type { ItemClass, ItemId } from '../engine';
 import type { ItemVerb } from './keyMap';
 
 /** Whether a verb can be applied to a thing: one the player carries, or one lying where they stand. */
-export const verbApplies = (verb: ItemVerb, item: { class: ItemClass; slot?: 'weapon' | 'armour' }) => {
+export const verbApplies = (verb: ItemVerb, item: { class: ItemClass; kind: ItemId; slot?: 'weapon' | 'armour' }) => {
   switch (verb) {
+    case 'offer':
+      return item.kind === 'remains';
     case 'eat':
       return item.class === 'food';
     case 'drink':
@@ -24,11 +26,12 @@ export const verbApplies = (verb: ItemVerb, item: { class: ItemClass; slot?: 'we
 };
 
 /** The verbs that take a thing lying where the player stands as well as one they carry. */
-export const floorVerbs: readonly ItemVerb[] = ['eat', 'drink', 'read', 'wield', 'wear'];
+export const floorVerbs: readonly ItemVerb[] = ['offer', 'eat', 'drink', 'read', 'wield', 'wear'];
 
 /** What the game asks when a verb is waiting to be told which item. */
 export const verbQuestion: Record<ItemVerb, string> = {
   eat: 'Eat which?',
+  offer: 'Offer which?',
   drink: 'Drink which?',
   read: 'Read which?',
   wield: 'Wield which?',
@@ -42,6 +45,7 @@ export const verbQuestion: Record<ItemVerb, string> = {
 /** What the game says when there is nothing a verb applies to. */
 export const verbNothing: Record<ItemVerb, string> = {
   eat: 'You have nothing to eat.',
+  offer: 'You have no remains to offer.',
   drink: 'You have nothing to drink.',
   read: 'You have nothing to read.',
   wield: 'You have nothing to wield.',
@@ -64,6 +68,8 @@ export type Pending =
   /** The ids of the floor's entries ticked so far. */
   | { type: 'pile'; ticked: readonly number[] }
   | { type: 'pack' }
+  /** A prayer, which is asked about first: it is not a thing to do by a slip of the hand. */
+  | { type: 'pray' }
   | { type: 'thing'; from: 'pack' | 'floor'; id: number }
   | { type: 'direction'; item: number; use: 'dig' | 'throw' }
   | { type: 'direction'; use: 'kick' | 'close' | 'untrap' }

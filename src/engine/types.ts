@@ -1,5 +1,6 @@
 import type { AttributeName, Attributes, Character, SkillId, TraitId } from './character';
 import type { RemainsEffect } from './creatures';
+import type { Altar, GodId } from './gods';
 import type { CarriedItem, InkEffect, Item, ItemId, Lore, PageEffect } from './items';
 import type { RngState } from './rng';
 import type { Trap, TrapId } from './traps';
@@ -30,6 +31,8 @@ export type Level = {
   seen: boolean[];
   /** The traps on it, found and not. */
   traps: Trap[];
+  /** The altars on it. An altar stands on open floor, and things can lie on it. */
+  altars: Altar[];
   /** Nothing new comes to this level while the player is on it. A level drawn by hand is like this. */
   closed?: boolean;
 };
@@ -125,6 +128,21 @@ export type GameState = {
   /** Passing states of the player, each by the game time at which it ends. */
   effects: { quickUntil: number; slowUntil: number };
   /**
+   * The player's luck, from -10 to 10, which they are never told. It tilts
+   * searching, taking traps apart, kicking doors in, and prayer, and drifts
+   * back toward nothing with time.
+   */
+  luck: number;
+  /** The player's standing with the gods. */
+  faith: {
+    /** The god they worship, if they have one. */
+    god?: GodId;
+    /** Their favour with that god. Below nothing they are out of favour, and prayer is not safe. */
+    favour: number;
+    /** How many turns must pass before a prayer can be answered again. */
+    wait: number;
+  };
+  /**
    * How fed the player is, in NetHack's units: it falls by one a turn, and a
    * ration is worth 800. `hungerStage` says what a figure means.
    */
@@ -190,6 +208,10 @@ export type Command =
   | { type: 'takeOff'; item: number }
   /** Eat a thing carried, or one lying where the player stands. It takes as many turns as the meal does, unless something breaks in. */
   | { type: 'eat'; item: number }
+  /** Offer a thing on the altar underfoot: remains, to the player's god. */
+  | { type: 'offer'; item: number }
+  /** Pray: to the player's god, to the god of the altar underfoot, or to whoever will listen. */
+  | { type: 'pray' }
   /** Throw a thing that way. */
   | { type: 'throw'; item: number; dx: Step; dy: Step }
   /** Spend a skill point on a skill that has been used enough. */
@@ -299,12 +321,29 @@ export type GameEvent =
   | { type: 'fainted'; turns: number }
   /** Remains rotted away to nothing: on the floor at `x`, `y`, or `carried` in the pack. */
   | { type: 'rotted'; item: Item; x: number; y: number; carried: boolean }
+  /**
+   * The player prayed. `god` is who answered, if anyone did: they were
+   * `ignored`, `laughed` at, `granted` what they needed (`fixed` says what),
+   * found the god `pleased` with nothing to mend, or were `smitten`.
+   */
+  | {
+    type: 'prayed';
+    god?: GodId;
+    outcome: 'ignored' | 'laughed' | 'granted' | 'pleased' | 'smitten';
+    fixed?: 'health' | 'hunger';
+  }
+  /** A god took the player as a worshipper, who left `from` to go to it, if they had one. */
+  | { type: 'joined'; god: GodId; from?: GodId }
+  /** A thing was dropped on an altar, which showed how the gods regard it. */
+  | { type: 'judged'; item: Item; x: number; y: number }
+  /** A thing was offered on an altar: it was `accepted`, or was too `stale`, or went `unheeded` by a god not the player's. */
+  | { type: 'offered'; item: Item; x: number; y: number; god: GodId; outcome: 'accepted' | 'stale' | 'unheeded' }
   /** A command that could not be carried out, and why. */
   | {
     type: 'refused';
     reason:
       | 'nothingHere' | 'handsFull' | 'notCarried' | 'wrongKind' | 'noTool' | 'notWorn' | 'notReady' | 'noPoints'
-      | 'slant' | 'noDoor' | 'doorInUse' | 'noTrap' | 'cantDisarm';
+      | 'slant' | 'noDoor' | 'doorInUse' | 'noTrap' | 'cantDisarm' | 'noAltar';
   }
   /** The player arrived on another level, which replaces the one in view. */
   | { type: 'arrived'; depth: number; from: 'above' | 'below'; fell?: boolean }

@@ -9,12 +9,14 @@ export {
   sightReach, step,
 } from './game';
 export { generateLevel, lastDepth, levelSize } from './generate';
+export { devotionOf, godIds, gods } from './gods';
+export type { Altar, God, GodId } from './gods';
 export {
   describeItem, inkColours, itemColour, itemGlyphs, itemIds, itemKind, itemKinds, itemLetters, letterFor, mealOf, pageHeadings, stacksWith, throwRange,
   tierName, tiers,
 } from './items';
 export {
-  apparent, blocksWay, canStride, findTerrain, inBounds, isDoor, isFixed, isSeen, isShut, isSolid, isVisible, parseLevel,
+  altarAt, apparent, blocksWay, canStride, findTerrain, inBounds, isDoor, isFixed, isSeen, isShut, isSolid, isVisible, parseLevel,
   terrainAt, trapAt,
 } from './level';
 export { creatureCount, kindsFor, makeCreature, populateLevel, spawnCreature } from './populate';

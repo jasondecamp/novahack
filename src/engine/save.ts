@@ -2,7 +2,7 @@ import { terrainCodes } from './level';
 import type { Floor, GameState, Level, Terrain } from './types';
 
 /** Raised whenever a save written by an older build could no longer be read. */
-export const saveVersion = 6;
+export const saveVersion = 7;
 
 const terrainOf = Object.fromEntries(
   Object.entries(terrainCodes).map(([terrain, code]) => [code, terrain]),
@@ -12,7 +12,7 @@ const terrainOf = Object.fromEntries(
 // Packed as a character a tile they are a tenth of that.
 type PackedLevel = {
   width: number; height: number; terrain: string; fixed: string; visible: string; seen: string;
-  traps: Level['traps']; closed?: boolean;
+  traps: Level['traps']; altars: Level['altars']; closed?: boolean;
 };
 type PackedFloor = Omit<Floor, 'level'> & { level: PackedLevel };
 
@@ -27,6 +27,7 @@ const packLevel = (level: Level): PackedLevel => ({
   visible: packFlags(level.visible),
   seen: packFlags(level.seen),
   traps: level.traps,
+  altars: level.altars,
   ...(level.closed === true ? { closed: true } : {}),
 });
 
@@ -38,6 +39,7 @@ const unpackLevel = (level: PackedLevel): Level => ({
   visible: unpackFlags(level.visible),
   seen: unpackFlags(level.seen),
   traps: level.traps,
+  altars: level.altars,
   ...(level.closed === true ? { closed: true } : {}),
 });
 

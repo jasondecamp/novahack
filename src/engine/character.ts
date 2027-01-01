@@ -3,6 +3,7 @@
  * skills, and the sums that turn them into the numbers the game plays with.
  * All of it is tables; nothing here knows about any one race or role.
  */
+import type { GodId } from './gods';
 
 export const attributeNames = ['strength', 'dexterity', 'constitution', 'intelligence', 'wisdom', 'charisma'] as const;
 export type AttributeName = (typeof attributeNames)[number];
@@ -120,6 +121,7 @@ export const roles = {
     kit: [{ kind: 'shortSword', equip: true }, { kind: 'leatherArmour', equip: true }, { kind: 'inkOfMending' }, { kind: 'ration' }],
     favours: { weapon: 1.6, armour: 1.6 },
     martial: false,
+    god: 'aelthara',
   },
   breacher: {
     name: 'Breacher',
@@ -130,6 +132,7 @@ export const roles = {
     kit: [{ kind: 'pickaxe' }, { kind: 'blastingCharge' }, { kind: 'blastingCharge' }, { kind: 'inkOfMending' }, { kind: 'ration' }],
     favours: { charge: 3, tool: 1.5 },
     martial: true,
+    god: 'harkwright',
   },
   sneak: {
     name: 'Sneak',
@@ -140,6 +143,7 @@ export const roles = {
     kit: [{ kind: 'dagger', equip: true }, { kind: 'paddedJacket', equip: true }, { kind: 'pageOfPassage' }, { kind: 'ration' }],
     favours: { ink: 1.5, page: 1.5 },
     martial: false,
+    god: 'corvane',
   },
 } as const satisfies Record<string, {
   name: string;
@@ -152,6 +156,8 @@ export const roles = {
   favours: Record<string, number>;
   /** Fights better barehanded with every few levels of experience. */
   martial: boolean;
+  /** The god likeliest to answer one of this role who prays without having one. */
+  god: GodId;
 }>;
 
 export type RoleId = keyof typeof roles;

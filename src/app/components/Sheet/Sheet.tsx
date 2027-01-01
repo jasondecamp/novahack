@@ -1,6 +1,6 @@
 import classNames from 'classnames';
 import { Fragment, useState } from 'react';
-import { attributeNames, attributeRange, races, roles, skills, traits } from '../../../engine';
+import { attributeNames, attributeRange, gods, races, roles, skills, traits } from '../../../engine';
 import { useGameSnapshot, useGameStore } from '../../GameContext';
 import styles from './Sheet.module.scss';
 
@@ -98,6 +98,10 @@ export const Sheet = () => {
         </div>
       </dl>
       <dl className={styles.where}>
+        <div className={styles.pair}>
+          <dt>God</dt>
+          <dd>{snapshot.god == null ? 'None' : gods[snapshot.god].name}</dd>
+        </div>
         <div className={styles.pair}>
           <dt>Depth</dt>
           <dd>{snapshot.depth}</dd>

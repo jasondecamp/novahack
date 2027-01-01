@@ -1,5 +1,5 @@
 import {
-  apparent, creatureKind, describeItem, getPlayer, isSeen, isVisible, itemKinds, mealOf, terrainAt, tierName, trapAt, trapKinds,
+  altarAt, apparent, creatureKind, describeItem, getPlayer, gods, isSeen, isVisible, itemKinds, mealOf, terrainAt, tierName, trapAt, trapKinds,
 } from '../engine';
 import type { GameState, Item, Terrain } from '../engine';
 
@@ -55,7 +55,9 @@ const itemLines = (state: GameState, item: Item): string[] => {
       ? 'An ink you have not tried. Drinking it is the way to find out what it does.'
       : 'A page you have not read. Reading it is the way to find out what it does.');
   }
-  lines.push('You cannot tell whether it is blessed or cursed.');
+  lines.push(item.judged === true
+    ? `An altar showed it to be ${item.blessing}.`
+    : 'You cannot tell whether it is blessed or cursed. An altar would show it.');
   return lines;
 };
 
@@ -116,11 +118,16 @@ export const inspectTile = (state: GameState, x: number, y: number): Inspection 
     here.slice(0, -1).reverse().forEach((item) => lines.push(`Under it: ${article(describeItem(item, state.lore))}.`));
   }
 
+  const altar = altarAt(level, x, y);
+  if (altar != null) {
+    if (actor == null && top == null) title = 'Altar';
+    lines.push(`An altar to ${gods[altar.god].name}, god of ${gods[altar.god].genre}. What is laid on it shows how the gods regard it.`);
+  }
   if (trap?.found === true) {
     const { name } = trapKinds[trap.kind];
     if (actor == null && top == null) title = capital(name);
     lines.push(`${capital(article(name))}. ${'disarms' in trapKinds[trap.kind] ? 'It could be taken apart.' : 'There is no taking it apart.'}`);
-  } else if (actor == null && top == null) {
+  } else if (actor == null && top == null && altar == null) {
     lines.push(terrainNote);
   } else if (terrainTitle !== 'Floor') {
     lines.push(terrainNote);
@@ -133,7 +140,9 @@ export const inspectTile = (state: GameState, x: number, y: number): Inspection 
 export const seenHere = (state: GameState): string | undefined => {
   const player = getPlayer(state);
   const here = state.items.filter((item) => item.x === player.x && item.y === player.y);
-  if (here.length === 0) return undefined;
+  const altar = altarAt(state.level, player.x, player.y);
+  const shrine = altar == null ? [] : [`There is an altar to ${gods[altar.god].name} here.`];
+  if (here.length === 0) return shrine[0];
   const names = here.map((item) => article(describeItem(item, state.lore))).reverse();
-  return names.length === 1 ? `You see here ${names[0]}.` : `You see here: ${names.join(', ')}.`;
+  return [...shrine, names.length === 1 ? `You see here ${names[0]}.` : `You see here: ${names.join(', ')}.`].join(' ');
 };

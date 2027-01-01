@@ -145,6 +145,8 @@ export type Item = {
   /** Where it lies, while it lies on a level. */
   x: number;
   y: number;
+  /** The player has learned whether it is blessed or cursed, by laying it on an altar. */
+  judged?: boolean;
   /** For remains: the kind of creature they are of. */
   of?: string;
   /** For remains: the game time the creature died at, which is how fresh they are. */
@@ -166,11 +168,14 @@ export const itemLetters = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ
  * and food do when they are alike in every way, the gods' favour included:
  * two that look the same and won't stack differ in that. Equipment never does.
  */
-export const stacksWith = (a: Pick<Item, 'kind' | 'blessing' | 'eaten'>, b: Pick<Item, 'kind' | 'blessing' | 'eaten'>) => {
+type Stackable = Pick<Item, 'kind' | 'blessing' | 'eaten' | 'judged'>;
+
+export const stacksWith = (a: Stackable, b: Stackable) => {
   const itemClass = itemKinds[a.kind].class;
   // Food stacks while it is whole. Remains never do: each is of its own creature, and as old as it is.
   const whole = itemClass === 'food' && a.kind !== 'remains' && a.eaten == null && b.eaten == null;
-  return a.kind === b.kind && a.blessing === b.blessing &&
+  // What is known of one is not known of the other, so they are told apart.
+  return a.kind === b.kind && a.blessing === b.blessing && (a.judged === true) === (b.judged === true) &&
     (itemClass === 'ink' || itemClass === 'page' || itemClass === 'charge' || whole);
 };
 
@@ -188,7 +193,7 @@ export const mealOf = (item: Pick<Item, 'kind' | 'of'>): { nutrition: number; tu
 };
 
 /** The letter a thing would be carried under: that of its like, or the first free one. Nothing, if none is free. */
-export const letterFor = (inventory: readonly CarriedItem[], item: Pick<Item, 'kind' | 'blessing' | 'eaten'>) =>
+export const letterFor = (inventory: readonly CarriedItem[], item: Stackable) =>
   inventory.find((held) => stacksWith(held, item))?.letter ??
   [...itemLetters].find((free) => !inventory.some((held) => held.letter === free));
 
@@ -209,9 +214,15 @@ export type Lore = {
  * What the player would call an item: its true name if they know it, and how
  * it looks if they don't. Equipment is always known, tier and all, and so is
  * food: whose remains these are, whether they have plainly gone bad, and
- * whether a thing has been started on.
+ * whether a thing has been started on. A thing that has lain on an altar is
+ * named with what that showed: blessed, uncursed, or cursed.
  */
-export const describeItem = (item: Pick<Item, 'kind' | 'tier' | 'of' | 'eaten' | 'faded'>, lore: Lore): string => {
+export const describeItem = (item: Pick<Item, 'kind' | 'tier' | 'of' | 'eaten' | 'faded'> & Partial<Pick<Item, 'judged' | 'blessing'>>, lore: Lore): string => {
+  const plain = nameOf(item, lore);
+  return item.judged === true && item.blessing != null ? `${item.blessing} ${plain}` : plain;
+};
+
+const nameOf = (item: Pick<Item, 'kind' | 'tier' | 'of' | 'eaten' | 'faded'>, lore: Lore): string => {
   const kind: ItemKind = itemKinds[item.kind];
   if (kind.class === 'food') {
     const remains = `${item.faded === true ? 'faded ' : ''}${creatureKind(item.of ?? '')?.name ?? 'unknown'} remains`;

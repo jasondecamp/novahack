@@ -785,7 +785,9 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
       event.type === 'moved' || event.type === 'died' || event.type === 'attacked' || event.type === 'shifted' || event.type === 'sprung' ||
       event.type === 'used' || event.type === 'sightChanged' || event.type === 'levelRevealed' ||
       // What hurts from a distance, and the mending that goes on while the player waits, move a health bar.
-      event.type === 'thrown' || event.type === 'blasted' || event.type === 'waited')) {
+      event.type === 'thrown' || event.type === 'blasted' || event.type === 'waited' ||
+      // A god may set something on the player, or mend them.
+      event.type === 'prayed')) {
       syncActors(state);
       aim(state);
     }

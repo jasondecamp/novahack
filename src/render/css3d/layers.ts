@@ -1,4 +1,4 @@
-import { apparent, isSolid, terrainAt, trapAt } from '../../engine';
+import { altarAt, apparent, isSolid, terrainAt, trapAt } from '../../engine';
 import { knowledgeOf } from '../text/renderText';
 import type { GameState } from '../../engine';
 
@@ -62,6 +62,7 @@ const glyphAt = (state: GameState, layer: Layer, x: number, y: number): Mark => 
     if (terrain === 'stairsDown') return { text: '>', mark: 'w700' };
     if (terrain === 'stairsUp') return { text: '<', mark: 'w700' };
     if (trapAt(state.level, x, y)?.found === true) return { text: '^', mark: 'trap' };
+    if (altarAt(state.level, x, y) != null) return { text: '_', mark: 'w700' };
     if (terrain !== 'doorOpen' && terrain !== 'doorClosed') return dot;
     // A dot is an empty tile. A door's has its sill instead, from wall to
     // wall through the middle of it: a space that is not a blank, so that it

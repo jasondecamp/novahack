@@ -18,7 +18,8 @@ export type StreamName =
   | `content:${number}`
   | `refill:${number}`
   | `items:${number}`
-  | `gear:${number}`;
+  | `gear:${number}`
+  | `gift:${number}`;
 
 // FNV-1a over the stream's name, folded into the seed.
 const hashName = (seed: number, name: string) => {

@@ -3,11 +3,11 @@ import type { CarriedEntry, FloorEntry } from './gameStore';
 import { entryFor, floorGroup, packGroups, pileGroups, verbGroups } from './menus';
 
 const carried = (letter: string, name: string, itemClass: CarriedEntry['class'], slot?: CarriedEntry['slot']): CarriedEntry => ({
-  id: letter.charCodeAt(0), letter, name, class: itemClass, slot, weight: 400, count: 1,
+  id: letter.charCodeAt(0), letter, name, kind: 'dagger', class: itemClass, slot, weight: 400, count: 1,
 });
 
 const lying = (id: number, name: string, itemClass: FloorEntry['class'], count = 1): FloorEntry => ({
-  id, ids: [id], name, class: itemClass, weight: 400, count,
+  id, ids: [id], name, kind: 'dagger', class: itemClass, weight: 400, count,
 });
 
 const pack = [

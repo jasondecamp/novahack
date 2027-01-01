@@ -14,7 +14,7 @@ describe('inspectThing', () => {
       lines: [
         'A plain, serviceable blade.',
         'A weapon of rare quality. It does 5 to 9 when it hits.',
-        'You cannot tell whether it is blessed or cursed.',
+        'You cannot tell whether it is blessed or cursed. An altar would show it.',
       ],
     });
     state.equipped.weapon = ruler.id;
@@ -37,7 +37,7 @@ describe('inspectThing', () => {
     state.lore.known.inkOfMending = true;
     expect(inspectThing(state, ink)).toMatchObject({
       title: 'Ink of mending',
-      lines: ['It closes wounds as it is drunk.', 'You cannot tell whether it is blessed or cursed.'],
+      lines: ['It closes wounds as it is drunk.', 'You cannot tell whether it is blessed or cursed. An altar would show it.'],
     });
   });
 

@@ -1,4 +1,4 @@
-import { apparent, getPlayer, isSeen, isVisible, itemGlyphs, itemKinds, terrainAt, trapAt } from '../../engine';
+import { altarAt, apparent, getPlayer, isSeen, isVisible, itemGlyphs, itemKinds, terrainAt, trapAt } from '../../engine';
 import type { GameState, Terrain } from '../../engine';
 
 // The hidden is drawn as the wall it looks like, which `apparent` sees to.
@@ -10,6 +10,10 @@ const terrainGlyph: Record<Terrain, string> = {
 /** The mark of a trap the player knows of, on a tile. */
 const trapGlyphAt = (state: GameState, x: number, y: number) =>
   (trapAt(state.level, x, y)?.found === true ? '^' : undefined);
+
+/** The mark of an altar, on a tile. */
+const altarGlyphAt = (state: GameState, x: number, y: number) =>
+  (altarAt(state.level, x, y) != null ? '_' : undefined);
 
 /** The character for the topmost thing lying on a tile, if anything lies there. */
 export const itemGlyphAt = (state: GameState, x: number, y: number) => {
@@ -52,7 +56,7 @@ export const renderRuns = (state: GameState, y: number): Run[] => {
     let glyph = ' ';
     if (known) {
       const actor = lit || over ? state.actors.find((candidate) => candidate.x === x && candidate.y === y) : undefined;
-      glyph = actor?.glyph ?? itemGlyphAt(state, x, y) ?? trapGlyphAt(state, x, y)
+      glyph = actor?.glyph ?? itemGlyphAt(state, x, y) ?? trapGlyphAt(state, x, y) ?? altarGlyphAt(state, x, y)
         ?? terrainGlyph[apparent(terrainAt(state.level, x, y))];
     }
     const last = runs[runs.length - 1];

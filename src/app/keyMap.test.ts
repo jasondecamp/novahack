@@ -23,7 +23,7 @@ describe('keyOf', () => {
 
 describe('the key maps', () => {
   it('give every command a label and an engine command', () => {
-    expect(commandIds).toHaveLength(37);
+    expect(commandIds).toHaveLength(39);
     expect(directionOf('moveSouthWest')).toEqual({ dx: -1, dy: 1 });
     expect(directionOf('digSouthWest')).toBeUndefined();
     expect(commandFor('look')).toBeUndefined();
