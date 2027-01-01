@@ -31,6 +31,12 @@
   --nh-thing-paper: #8a7f5c;
   --nh-thing-powder: #c2410c;
   --nh-thing-gold: #a07800;
+  --nh-health-good: #3f8f3a;
+  --nh-health-fair: #c98a00;
+  --nh-health-poor: #c0392b;
+  --nh-health-gone: rgb(29 28 26 / 25%);
+  --nh-thing-food: #9a6a1c;
+  --nh-thing-flesh: #9c4a4a;
 
   position: relative;
   overflow: hidden;
@@ -73,6 +79,12 @@
   --nh-thing-paper: #d8d2bd;
   --nh-thing-powder: #fb8b4b;
   --nh-thing-gold: #f2c94c;
+  --nh-health-good: #6fcf6a;
+  --nh-health-fair: #f2b43c;
+  --nh-health-poor: #ff6b5a;
+  --nh-health-gone: rgb(233 230 220 / 25%);
+  --nh-thing-food: #e0b870;
+  --nh-thing-flesh: #e08a8a;
 }
 
 .nh-world {
@@ -408,6 +420,62 @@
   transition-timing-function: ease-out;
 }
 
+/* Health left, as a bar filled from the left: a hurt creature's small one over
+   its head, and a boss's long one over the view. No numbers, only the fill. */
+.nh-hurt::before,
+.nh-boss-health {
+  background-color: var(--nh-health-gone);
+  background-image: linear-gradient(var(--nh-health-colour), var(--nh-health-colour));
+  background-repeat: no-repeat;
+  background-size: calc(var(--nh-health, 1) * 100%) 100%;
+  transition-duration: 0.2s;
+  transition-property: background-size;
+}
+
+.nh-hurt::before {
+  content: '';
+  position: absolute;
+  left: 10%;
+  right: 10%;
+  top: 0.04em;
+  height: calc(0.07em + 1px);
+  border-radius: 0.05em;
+}
+
+[data-health='good'] { --nh-health-colour: var(--nh-health-good); }
+[data-health='fair'] { --nh-health-colour: var(--nh-health-fair); }
+[data-health='poor'] { --nh-health-colour: var(--nh-health-poor); }
+
+.nh-boss {
+  position: absolute;
+  left: 50%;
+  top: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: min(60%, 360px);
+  color: var(--nh-ink);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0.08em;
+  text-shadow: 0 0 4px var(--nh-paper), 0 0 4px var(--nh-paper);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.nh-boss[hidden] {
+  display: none;
+}
+
+.nh-boss-health {
+  width: 100%;
+  height: 8px;
+  border: 1px solid var(--nh-ink);
+  border-radius: 4px;
+}
+
 /* Asleep: drained of colour until it wakes. A filter, so that it does the
    same to a letter of any colour. */
 .nh-asleep {
@@ -463,8 +531,11 @@
 /* A change of shape. The letter sinks flat into the floor it stands on and
    the new one rises out of the same spot; the view swaps them at the halfway
    point, when there is nothing to read. It outranks the shake of a blow,
-   since it is usually a blow that brings it on. */
-.nh-actor.nh-morph {
+   The letter has a wrapper of its own for this: the actor's element is put in
+   its place by a transform, which a scale on it would scale too. */
+.nh-morph {
+  display: inline-block;
+  transform-origin: 50% 100%;
   animation-name: nh-morph;
   animation-duration: 0.5s;
   animation-timing-function: ease-in-out;
@@ -632,7 +703,7 @@
   .nh-float,
   .nh-spectral,
   .nh-struck,
-  .nh-actor.nh-morph {
+  .nh-morph {
     animation-name: none;
   }
 
@@ -642,7 +713,9 @@
     transition-duration: 0s;
   }
 
-  .nh-actor {
+  .nh-actor,
+  .nh-hurt::before,
+  .nh-boss-health {
     transition-duration: 0s;
   }
 

@@ -5,12 +5,12 @@ export {
 } from './character';
 export { creatureIds, creatureKind, creatureKinds } from './creatures';
 export {
-  abandonRun, createGame, experienceToGo, fighting, fightingSkill, getPlayer, holdsGlyph, markCheated, refreshSight, sightReach,
-  step,
+  abandonRun, createGame, experienceToGo, fighting, fightingSkill, getPlayer, holdsGlyph, hungerStage, markCheated, refreshSight,
+  sightReach, step,
 } from './game';
 export { generateLevel, lastDepth, levelSize } from './generate';
 export {
-  describeItem, inkColours, itemColour, itemGlyphs, itemIds, itemKind, itemKinds, itemLetters, letterFor, pageHeadings, stacksWith, throwRange,
+  describeItem, inkColours, itemColour, itemGlyphs, itemIds, itemKind, itemKinds, itemLetters, letterFor, mealOf, pageHeadings, stacksWith, throwRange,
   tierName, tiers,
 } from './items';
 export {
@@ -28,11 +28,11 @@ export { createLore, itemCount, rollDrop, stockLevel } from './stock';
 export type {
   AttributeName, Attributes, Character, RaceId, RoleId, SkillId, TraitId,
 } from './character';
-export type { CreatureId, CreatureKind } from './creatures';
+export type { CreatureId, CreatureKind, RemainsEffect } from './creatures';
 export type {
   Blessing, CarriedItem, InkColour, InkEffect, Item, ItemClass, ItemId, ItemKind, Lore, Material, PageEffect, Tier,
 } from './items';
 export type { RngState, StreamName } from './rng';
 export type {
-  Actor, Command, Floor, GameEvent, GameOptions, GameState, Growth, Level, Step, Terrain,
+  Actor, Command, Floor, GameEvent, GameOptions, GameState, Growth, HungerStage, Level, Step, Terrain,
 } from './types';

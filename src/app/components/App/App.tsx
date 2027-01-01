@@ -4,7 +4,7 @@ import { defaultDisplay } from '../../display';
 import { GameContext } from '../../GameContext';
 import { createGameStore } from '../../gameStore';
 import type { CarriedEntry, GameStore } from '../../gameStore';
-import { inspectCarried } from '../../inspect';
+import { inspectThing } from '../../inspect';
 import type { Inspection } from '../../inspect';
 import type { Pending } from '../../itemVerbs';
 import type { ItemVerb } from '../../keyMap';
@@ -23,7 +23,6 @@ import { MapView } from '../MapView/MapView';
 import { Messages } from '../Messages/Messages';
 import { Records } from '../Records/Records';
 import { Sheet } from '../Sheet/Sheet';
-import { Status } from '../Status/Status';
 import styles from './App.module.scss';
 
 type AppProps = {
@@ -106,14 +105,17 @@ export const App = ({ game, seed, depth, random }: AppProps) => {
     begin(null);
   };
 
-  // A verb and the thing it is for, from its key and letter or from the
-  // inventory panel. Looking closely takes no turn; using a tool or throwing
-  // a charge asks which way first; everything else is a command for the game.
-  const performVerb = (verb: ItemVerb, entry: CarriedEntry) => {
-    if (verb === 'inspect') {
-      const item = store.getState().inventory.find((carried) => carried.id === entry.id);
-      if (item != null) setInspection(inspectCarried(store.getState(), item));
-    } else if (verb === 'apply' || verb === 'throw') {
+  // Looking closely at a thing carried, which takes no turn.
+  const inspectEntry = (entry: CarriedEntry) => {
+    const item = store.getState().inventory.find((carried) => carried.id === entry.id);
+    if (item != null) setInspection(inspectThing(store.getState(), item));
+  };
+
+  // A verb and the thing it is for, from a menu or from the inventory panel.
+  // Using a tool or throwing a thing asks which way first; everything else is
+  // a command for the game.
+  const performVerb = (verb: ItemVerb, entry: { id: number }) => {
+    if (verb === 'apply' || verb === 'throw') {
       setPending({ type: 'direction', item: entry.id, use: verb === 'throw' ? 'throw' : 'dig' });
     } else {
       store.dispatch({ type: verb, item: entry.id });
@@ -135,13 +137,12 @@ export const App = ({ game, seed, depth, random }: AppProps) => {
               onVerb={performVerb}
               onInspect={setInspection}
             />
+            <Messages />
+            <GameOver onNewRun={() => begin(null)} onRestartLevel={restartLevel} />
             <div className={styles.toolbar}>
               <Display settings={display} onChange={setDisplay} />
               <EndRun onEnd={endRun} />
             </div>
-            <GameOver onNewRun={() => begin(null)} onRestartLevel={restartLevel} />
-            <Messages />
-            <Status />
             <p className={styles.help}>
               Click the map to play. Walk into a creature to attack it. Pick things up with the comma, and see
               the key bindings for what to do with them. Stairs lead down (&gt;) and back up (&lt;).
@@ -150,7 +151,7 @@ export const App = ({ game, seed, depth, random }: AppProps) => {
           </div>
           <div className={styles.side}>
             <Sheet />
-            <Inventory onVerb={performVerb} />
+            <Inventory onVerb={performVerb} onInspect={inspectEntry} />
             <Inspector inspection={inspection} />
           </div>
         </div>

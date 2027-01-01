@@ -1,13 +1,25 @@
 import classNames from 'classnames';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { attributeNames, attributeRange, races, roles, skills, traits } from '../../../engine';
 import { useGameSnapshot, useGameStore } from '../../GameContext';
 import styles from './Sheet.module.scss';
 
+// Which states are to the player's good and which to their harm. The rest are neither.
+const tones: Record<string, string | undefined> = {
+  Quick: styles.good,
+  Slow: styles.bad,
+  Held: styles.bad,
+  Hungry: styles.bad,
+  Weak: styles.bad,
+  Fainting: styles.bad,
+};
+
 /**
  * Who the player is, and how they are: their name, what they are, and their
- * health, always, with the three numbers they fight by, so that changing what
- * they hold or wear shows at once. The rest of what they have become (attributes, skills,
+ * health, always, with the states they are in, the three numbers they fight
+ * by, so that changing what they hold or wear shows at once, and where and
+ * when they are. A state pulses for a moment when it comes on, so that it is
+ * not missed: green if it is to their good, red if to their harm. The rest of what they have become (attributes, skills,
  * traits) opens on request, and says so when there is a point that can be
  * spent now: a skill point waits until some skill has been used enough.
  */
@@ -15,7 +27,11 @@ export const Sheet = () => {
   const store = useGameStore();
   const snapshot = useGameSnapshot();
   const [open, setOpen] = useState(false);
-  const { character, attributes, attributePoints, skillPoints, ending, hp, maxHp } = snapshot;
+  const { character, attributes, attributePoints, skillPoints, ending, hp, maxHp, hunger } = snapshot;
+  const states = snapshot.holdsGlyph ? ['Carrying the glyph', ...snapshot.states] : snapshot.states;
+  // Going hungry is set apart from the other states, and the worse it is the more so.
+  const want = hunger === 'hungry' ? styles.warning : styles.danger;
+  const wants: readonly string[] = ['Hungry', 'Weak', 'Fainting'];
   const playing = ending == null;
   const ready = snapshot.skills.filter((skill) => skill.canAdvance).length;
   const canRaise = attributeNames.some((name) => attributes[name] < attributeRange.most);
@@ -35,10 +51,27 @@ export const Sheet = () => {
         {races[character.race].name} {roles[character.role].name}, level {snapshot.level}
         {snapshot.cheated && ' (cheat mode)'}
       </p>
-      <div className={styles.health}>
-        <span>Health {hp} of {maxHp}</span>
+      <dl className={styles.health}>
+        <div className={styles.pair}>
+          <dt>Health</dt>
+          <dd>{hp} of {maxHp}</dd>
+        </div>
         <meter className={styles.meter} min={0} max={maxHp} low={maxHp / 4} value={hp} aria-label='Health' />
-      </div>
+        {states.length > 0 && (
+          <div className={styles.pair}>
+            <dt>State</dt>
+            <dd>
+              {/* Each is keyed by its name, so one that comes on is a new element and its pulse runs. */}
+              {states.map((state, index) => (
+                <Fragment key={state}>
+                  {index > 0 && ', '}
+                  <span className={classNames(styles.state, tones[state], wants.includes(state) && want)}>{state}</span>
+                </Fragment>
+              ))}
+            </dd>
+          </div>
+        )}
+      </dl>
       <dl className={styles.fighting}>
         <div className={styles.figure}>
           <dt>Damage</dt>
@@ -51,6 +84,24 @@ export const Sheet = () => {
         <div className={styles.figure} title='Each point is 5% fewer blows landing on you.'>
           <dt>Defence</dt>
           <dd>{snapshot.defence}</dd>
+        </div>
+      </dl>
+      <dl className={styles.where}>
+        <div className={styles.pair}>
+          <dt>Depth</dt>
+          <dd>{snapshot.depth}</dd>
+        </div>
+        <div className={styles.pair}>
+          <dt>Kills</dt>
+          <dd>{snapshot.kills}</dd>
+        </div>
+        <div className={styles.pair}>
+          <dt>Turn</dt>
+          <dd>{Math.floor(snapshot.time / 100)}</dd>
+        </div>
+        <div className={styles.pair}>
+          <dt>Seed</dt>
+          <dd>{snapshot.seed}</dd>
         </div>
       </dl>
       <button type='button' className={styles.toggle} aria-expanded={open} onClick={() => setOpen(!open)}>

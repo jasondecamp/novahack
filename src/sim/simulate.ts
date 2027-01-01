@@ -76,7 +76,7 @@ export const summarise = (results: readonly RunResult[]): Summary => {
   results.forEach((result) => {
     if (result.outcome !== 'died') return;
     deathsByDepth[result.depth] = (deathsByDepth[result.depth] ?? 0) + 1;
-    const name = creatureKind(result.killedBy ?? '')?.name ?? trapKind(result.killedBy ?? '')?.name ?? 'something';
+    const name = creatureKind(result.killedBy ?? '')?.name ?? trapKind(result.killedBy ?? '')?.name ?? result.killedBy ?? 'something';
     killers.set(name, (killers.get(name) ?? 0) + 1);
   });
   const count = (outcome: RunResult['outcome']) => results.filter((result) => result.outcome === outcome).length;

@@ -474,7 +474,8 @@ describe('what creatures leave and take', () => {
       const state = withLevel(createGame({ seed }), testRoom, 2, 2);
       delete state.level.closed;
       const events = kill(state, addCreature(state, 'hollowWolf', 3, 2));
-      const left = events.filter((event) => event.type === 'left');
+      // Its remains are another matter.
+      const left = events.filter((event) => event.type === 'left' && event.item.kind !== 'remains');
       left.forEach((event) => {
         if (event.type !== 'left') return;
         kinds.push(event.item.kind);
@@ -497,7 +498,7 @@ describe('what creatures leave and take', () => {
       const state = withLevel(createGame({ seed }), testRoom, 2, 2);
       delete state.level.closed;
       kill(state, addCreature(state, 'hollowRat', 3, 2));
-      state.items.forEach((item) => expect(['ink', 'page']).toContain(itemKinds[item.kind].class));
+      state.items.filter((item) => item.kind !== 'remains').forEach((item) => expect(['ink', 'page']).toContain(itemKinds[item.kind].class));
     }
   });
 

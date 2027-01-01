@@ -109,6 +109,63 @@ describe('carrying', () => {
     expect(state.time).toBe(100);
   });
 
+  it('picks up the things it is told to of a pile, in one turn, and leaves the rest', () => {
+    const state = inRoom();
+    const sword = placeItem(state, 'shortSword', 1, 1);
+    const dagger = placeItem(state, 'dagger', 1, 1);
+    const mace = placeItem(state, 'mace', 1, 1);
+    const elsewhere = placeItem(state, 'club', 2, 1);
+    const events = step(state, { type: 'pickUp', items: [sword.id, mace.id, elsewhere.id] });
+    expect(events.map((event) => event.type)).toEqual(['pickedUp', 'pickedUp']);
+    expect(state.inventory.map((item) => item.kind)).toEqual(['shortSword', 'mace']);
+    expect(state.items).toEqual([dagger, elsewhere]);
+    expect(state.time).toBe(100);
+
+    expect(step(state, { type: 'pickUp', items: [] })).toEqual([{ type: 'refused', reason: 'nothingHere' }]);
+    expect(state.time).toBe(100);
+  });
+
+  it('takes as much of a pile as there are letters for, and says when it can carry no more', () => {
+    const state = inRoom();
+    for (let count = 0; count < 51; count += 1) giveItem(state, 'dagger');
+    const sword = placeItem(state, 'shortSword', 1, 1);
+    const mace = placeItem(state, 'mace', 1, 1);
+    const events = step(state, { type: 'pickUp', items: [sword.id, mace.id] });
+    expect(events.map((event) => event.type)).toEqual(['pickedUp', 'refused']);
+    expect(state.items).toEqual([mace]);
+    expect(state.time).toBe(100);
+  });
+
+  it('uses a thing lying underfoot by picking it up in the same turn, if it is a thing to drink, read, wield, or wear', () => {
+    const state = inRoom();
+    const sword = placeItem(state, 'shortSword', 1, 1);
+    const events = step(state, { type: 'wield', item: sword.id });
+    expect(events.map((event) => event.type)).toEqual(['pickedUp', 'equipped']);
+    expect(state.equipped.weapon).toBe(sword.id);
+    expect(state.items).toEqual([]);
+    expect(state.time).toBe(100);
+
+    const ink = placeItem(state, 'inkOfMending', 1, 1);
+    step(state, { type: 'drink', item: ink.id });
+    expect(state.items).toEqual([]);
+    expect(state.inventory.map((item) => item.kind)).toEqual(['shortSword']);
+
+    // Not a thing out of reach, and not with a verb for what is carried.
+    const far = placeItem(state, 'dagger', 2, 1);
+    expect(step(state, { type: 'wield', item: far.id })).toEqual([{ type: 'refused', reason: 'notCarried' }]);
+    const near = placeItem(state, 'dagger', 1, 1);
+    expect(step(state, { type: 'throw', item: near.id, dx: 1, dy: 0 })).toEqual([{ type: 'refused', reason: 'notCarried' }]);
+    expect(state.time).toBe(200);
+  });
+
+  it('does not use a thing underfoot that there is no letter for', () => {
+    const state = inRoom();
+    for (let count = 0; count < 52; count += 1) giveItem(state, 'dagger');
+    const sword = placeItem(state, 'shortSword', 1, 1);
+    expect(step(state, { type: 'wield', item: sword.id })).toEqual([{ type: 'refused', reason: 'handsFull' }]);
+    expect(state.items).toEqual([sword]);
+  });
+
   it('keeps a letter for as long as a thing is carried, and gives a freed one out again', () => {
     const state = inRoom();
     const first = giveItem(state, 'shortSword');
@@ -142,7 +199,7 @@ describe('carrying', () => {
   it('starts a role with its like things under one letter', () => {
     const state = createGame({ seed: 1, character: { ...defaultCharacter, role: 'breacher' } });
     expect(state.inventory.map((item) => `${item.letter} ${item.kind}`)).toEqual([
-      'a pickaxe', 'b blastingCharge', 'b blastingCharge', 'c inkOfMending',
+      'a pickaxe', 'b blastingCharge', 'b blastingCharge', 'c inkOfMending', 'd ration',
     ]);
   });
 
@@ -281,11 +338,18 @@ describe('inks', () => {
 });
 
 describe('pages', () => {
-  it('lays out the whole level, or takes away what was known if cursed', () => {
+  it('lays out what is within ten tiles, the whole level if blessed, or takes away what was known if cursed', () => {
     const state = inRoom();
     expect(isSeen(state.level, 22, 8)).toBe(false);
     const events = step(state, { type: 'read', item: giveItem(state, 'pageOfMapping').id });
     expect(events.map((event) => event.type)).toEqual(['used', 'levelRevealed', 'identified']);
+    // The reader is at 1, 1: ten tiles along a row is within reach, and eleven is not; nor is ten along and ten down.
+    expect(isSeen(state.level, 11, 1)).toBe(true);
+    expect(isSeen(state.level, 12, 1)).toBe(false);
+    expect(isSeen(state.level, 7, 9)).toBe(true);
+    expect(isSeen(state.level, 11, 9)).toBe(false);
+
+    step(state, { type: 'read', item: giveItem(state, 'pageOfMapping', { blessing: 'blessed' }).id });
     expect(state.level.seen.every((seen) => seen)).toBe(true);
 
     step(state, { type: 'read', item: giveItem(state, 'pageOfMapping', { blessing: 'cursed' }).id });

@@ -18,6 +18,27 @@
   font-size: tokens.$font-size-s;
 }
 
+.alert {
+  position: absolute;
+  top: tokens.$space-l * 2;
+  left: 50%;
+  max-width: calc(100% - #{tokens.$space-l * 2});
+  margin: 0;
+  padding: tokens.$space-s tokens.$space-m;
+  border-radius: tokens.$radius;
+  background: tokens.$color-danger;
+  color: tokens.$color-paper;
+  font-family: tokens.$font-map;
+  font-size: tokens.$font-size-m;
+  font-weight: 700;
+  text-align: center;
+  transform: translateX(-50%);
+}
+
+.more {
+  font-weight: 400;
+}
+
 .zoom {
   position: absolute;
   top: tokens.$space-s;

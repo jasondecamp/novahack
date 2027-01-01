@@ -10,7 +10,7 @@ export const Inspector = ({ inspection }: InspectorProps) => (
   <section className={styles.inspector} aria-label='Inspecting' aria-live='polite'>
     <h2 className={styles.heading}>Inspecting</h2>
     {inspection == null ? (
-      <p className={styles.empty}>Nothing. Press ; to look around, or i to inspect what you carry.</p>
+      <p className={styles.empty}>Nothing. Press ; to look around, or i to look through what you carry.</p>
     ) : (
       <>
         <p className={styles.title}>{inspection.title}</p>

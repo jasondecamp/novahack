@@ -1,3 +1,5 @@
+import { creatureKind } from './creatures';
+
 /**
  * What a kind of item is. Items are data, as creatures are: the engine has
  * code for each kind of effect, not for each item.
@@ -19,13 +21,15 @@ export type ItemKind = {
   | { class: 'armour'; evasion: number }
   | { class: 'ink'; effect: InkEffect }
   | { class: 'page'; effect: PageEffect }
+  /** `nutrition` is how much it feeds, and `turns` how long it takes to eat. Remains take theirs from the creature. */
+  | { class: 'food'; nutrition: number; turns: number }
   | { class: 'tool'; digs: true }
   | { class: 'charge'; blast: readonly [number, number] }
   | { class: 'glyph' }
 );
 
 /** What a thing is made of, as far as its colour goes. */
-export type Material = 'iron' | 'wood' | 'leather' | 'cloth' | 'glass' | 'paper' | 'powder' | 'gold';
+export type Material = 'iron' | 'wood' | 'leather' | 'cloth' | 'glass' | 'paper' | 'powder' | 'gold' | 'food' | 'flesh';
 
 export type ItemClass = ItemKind['class'];
 
@@ -56,10 +60,16 @@ export const itemKinds = {
   inkOfQuickening: { class: 'ink', mass: 20, name: 'ink of quickening', description: 'It makes everything else seem to slow down for a while.', effect: 'quicken', made: 'glass', minDepth: 1, weight: 4 },
   inkOfVigour: { class: 'ink', mass: 20, name: 'ink of vigour', description: 'It leaves whoever drinks it a little more substantial than before.', effect: 'vigour', made: 'glass', minDepth: 2, weight: 2 },
 
-  pageOfMapping: { class: 'page', mass: 5, name: 'page of mapping', description: 'It shows the whole level and everything on it.', effect: 'mapping', made: 'paper', minDepth: 1, weight: 5 },
+  pageOfMapping: { class: 'page', mass: 5, name: 'page of mapping', description: 'It shows what lies around its reader.', effect: 'mapping', made: 'paper', minDepth: 1, weight: 5 },
   pageOfPassage: { class: 'page', mass: 5, name: 'page of passage', description: 'Whoever reads it is somewhere else on the level.', effect: 'passage', made: 'paper', minDepth: 1, weight: 4 },
   pageOfUnbinding: { class: 'page', mass: 5, name: 'page of unbinding', description: 'It lifts the curses from the things its reader is using.', effect: 'unbinding', made: 'paper', minDepth: 1, weight: 3 },
   blankPage: { class: 'page', mass: 5, name: 'blank page', description: 'There is nothing on it.', effect: 'blank', made: 'paper', minDepth: 1, weight: 2 },
+
+  // Food carries NetHack's figures: a ration is its food ration, a hard biscuit its cram ration, an apple its apple.
+  ration: { class: 'food', mass: 20, name: 'ration', description: 'Dried meat and hard bread in a twist of cloth. A day\'s eating.', nutrition: 800, turns: 5, made: 'food', minDepth: 1, weight: 6 },
+  hardBiscuit: { class: 'food', mass: 15, name: 'hard biscuit', description: 'Baked to last, and it has. It fills whoever can get through it.', nutrition: 600, turns: 3, made: 'food', minDepth: 1, weight: 4 },
+  apple: { class: 'food', mass: 2, name: 'apple', description: 'Small and a little soft. A mouthful.', nutrition: 50, turns: 1, made: 'food', minDepth: 1, weight: 4 },
+  remains: { class: 'food', mass: 400, name: 'remains', description: 'What something left when it died. Fresh, they are food. They do not stay fresh.', nutrition: 0, turns: 1, made: 'flesh', minDepth: 99, weight: 0 },
 
   pickaxe: { class: 'tool', mass: 100, name: 'pickaxe', description: 'It breaks walls. Carry it, then hold Shift and a direction, or use it and choose one. Three turns a wall.', digs: true, made: 'wood', minDepth: 1, weight: 3 },
   blastingCharge: { class: 'charge', mass: 20, name: 'blasting charge', description: 'Throw it: it flies until something stops it and bursts there, breaking the walls around it and hurting whatever stands near, you included.', blast: [8, 14], made: 'powder', minDepth: 2, weight: 2 },
@@ -135,6 +145,12 @@ export type Item = {
   /** Where it lies, while it lies on a level. */
   x: number;
   y: number;
+  /** For remains: the kind of creature they are of. */
+  of?: string;
+  /** For remains: the game time the creature died at, which is how fresh they are. */
+  died?: number;
+  /** For food that has been started on and left: how many turns' worth has been eaten. */
+  eaten?: number;
 };
 
 /** An item the player carries, under the letter it was given when picked up. Things that stack share one. */
@@ -144,24 +160,39 @@ export type CarriedItem = Item & { letter: string };
 export const itemLetters = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
 /**
- * Whether two things go under one letter in the pack. Inks, pages, and
- * charges do when they are alike in every way, the gods' favour included:
+ * Whether two things go under one letter in the pack. Inks, pages, charges,
+ * and food do when they are alike in every way, the gods' favour included:
  * two that look the same and won't stack differ in that. Equipment never does.
  */
-export const stacksWith = (a: Pick<Item, 'kind' | 'blessing'>, b: Pick<Item, 'kind' | 'blessing'>) => {
+export const stacksWith = (a: Pick<Item, 'kind' | 'blessing' | 'eaten'>, b: Pick<Item, 'kind' | 'blessing' | 'eaten'>) => {
   const itemClass = itemKinds[a.kind].class;
+  // Food stacks while it is whole. Remains never do: each is of its own creature, and as old as it is.
+  const whole = itemClass === 'food' && a.kind !== 'remains' && a.eaten == null && b.eaten == null;
   return a.kind === b.kind && a.blessing === b.blessing &&
-    (itemClass === 'ink' || itemClass === 'page' || itemClass === 'charge');
+    (itemClass === 'ink' || itemClass === 'page' || itemClass === 'charge' || whole);
+};
+
+/**
+ * What eating a thing to the end comes to: how much it feeds and how many
+ * turns it takes. Remains take NetHack's time for a corpse, three turns and
+ * one more for every 64 of their mass. Nothing, for what is not food.
+ */
+export const mealOf = (item: Pick<Item, 'kind' | 'of'>): { nutrition: number; turns: number } | undefined => {
+  const kind: ItemKind = itemKinds[item.kind];
+  if (kind.class !== 'food') return undefined;
+  const remains = item.kind === 'remains' ? creatureKind(item.of ?? '')?.remains : undefined;
+  if (remains == null) return { nutrition: kind.nutrition, turns: kind.turns };
+  return { nutrition: remains.nutrition, turns: 3 + Math.floor(remains.mass / 64) };
 };
 
 /** The letter a thing would be carried under: that of its like, or the first free one. Nothing, if none is free. */
-export const letterFor = (inventory: readonly CarriedItem[], item: Pick<Item, 'kind' | 'blessing'>) =>
+export const letterFor = (inventory: readonly CarriedItem[], item: Pick<Item, 'kind' | 'blessing' | 'eaten'>) =>
   inventory.find((held) => stacksWith(held, item))?.letter ??
   [...itemLetters].find((free) => !inventory.some((held) => held.letter === free));
 
 /** The character a view draws for an item lying on the floor, by its class. */
 export const itemGlyphs: Record<ItemClass, string> = {
-  weapon: ')', armour: '[', ink: '!', page: '?', tool: '(', charge: '(', glyph: '*',
+  weapon: ')', armour: '[', food: '%', ink: '!', page: '?', tool: '(', charge: '(', glyph: '*',
 };
 
 /** What the player knows of the inks and pages: which looks belong to which, and which they have learned. */
@@ -174,10 +205,15 @@ export type Lore = {
 
 /**
  * What the player would call an item: its true name if they know it, and how
- * it looks if they don't. Equipment is always known, tier and all.
+ * it looks if they don't. Equipment is always known, tier and all, and so is
+ * food: whose remains these are, and whether a thing has been started on.
  */
-export const describeItem = (item: Pick<Item, 'kind' | 'tier'>, lore: Lore): string => {
-  const kind = itemKinds[item.kind];
+export const describeItem = (item: Pick<Item, 'kind' | 'tier' | 'of' | 'eaten'>, lore: Lore): string => {
+  const kind: ItemKind = itemKinds[item.kind];
+  if (kind.class === 'food') {
+    const name = item.kind === 'remains' ? `${creatureKind(item.of ?? '')?.name ?? 'unknown'} remains` : kind.name;
+    return item.eaten == null ? name : `partly eaten ${name}`;
+  }
   if (kind.class === 'weapon' || kind.class === 'armour') {
     return item.tier === 0 ? kind.name : `${tierName(item.tier)} ${kind.name}`;
   }

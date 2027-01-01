@@ -12,6 +12,22 @@ const withArticle = (name: string) => `${/^[aeiou]/i.test(name) ? 'an' : 'a'} ${
  * The state tells the player's blows from the ones they take, and gives
  * things the names the player knows them by.
  */
+/**
+ * What of a step's events the player must not miss, whatever else is going
+ * on: it is shown over the map as well as in the log. One to `hold` stays
+ * until a key is pressed, and that key does nothing else.
+ */
+export const alertFor = (events: readonly GameEvent[], state: GameState): { text: string; hold: boolean } | undefined => {
+  const worse: readonly string[] = ['hungry', 'weak', 'fainting'];
+  const told = events.filter((event) =>
+    (event.type === 'hunger' && worse.indexOf(event.stage) > worse.indexOf(event.from)) ||
+    event.type === 'fainted' || event.type === 'choked' || event.type === 'sickened');
+  const text = told.map((event) => describeEvent(event, state)).filter((line) => line != null).join(' ');
+  if (text === '') return undefined;
+  const hold = told.some((event) => event.type === 'fainted' || (event.type === 'hunger' && event.stage !== 'hungry'));
+  return { text, hold };
+};
+
 export const describeEvent = (event: GameEvent, state: GameState): string | undefined => {
   const { playerId, lore } = state;
   switch (event.type) {
@@ -156,7 +172,8 @@ export const describeEvent = (event: GameEvent, state: GameState): string | unde
         case 'vigour':
           return event.amount > 0 ? 'You feel more substantial.' : 'You feel thinner.';
         case 'mapping':
-          return event.amount > 0 ? 'The level lays itself out before you.' : 'You forget where you have been.';
+          if (event.amount > 1) return 'The whole level lays itself out before you.';
+          return event.amount > 0 ? 'What lies around you lays itself out before you.' : 'You forget where you have been.';
         case 'unbinding':
           return event.amount > 0 ? 'Something you carry has been corrected.' : `You read the page. ${nothingHappens}`;
         case 'passage':
@@ -164,6 +181,45 @@ export const describeEvent = (event: GameEvent, state: GameState): string | unde
         default:
           return 'This page is blank.';
       }
+    case 'eating':
+      return event.resumed
+        ? `You go back to the ${describeItem(event.item, lore)}.`
+        : `You start on the ${describeItem({ ...event.item, eaten: undefined }, lore)}.`;
+    case 'ate': {
+      const finished = `You finish the ${describeItem({ ...event.item, eaten: undefined }, lore)}.`;
+      if (event.effect === 'quicken') return `${finished} Something of its quickness is yours for a while.`;
+      return event.effect === 'strength' ? `${finished} You feel stronger.` : finished;
+    }
+    case 'sickened':
+      return event.tainted
+        ? `The ${describeItem({ ...event.item, eaten: undefined }, lore)} were long gone bad. You spit them out, too late, and lose ${event.damage} health.`
+        : `The ${describeItem({ ...event.item, eaten: undefined }, lore)} have gone off. You lose ${event.damage} health, and go on eating.`;
+    case 'choked':
+      return event.survived
+        ? 'You cannot get it down. It all comes back up, and you can breathe again.'
+        : 'You cannot get it down, and you cannot breathe.';
+    case 'interrupted': {
+      const doing = event.what === 'eat' ? 'eating' : 'digging';
+      if (event.by === 'full') return 'You are full, and stop eating.';
+      return event.by === 'seen' ? `You stop ${doing}: something has come into view.` : `You stop ${doing}: you are under attack.`;
+    }
+    case 'hunger':
+      switch (event.stage) {
+        case 'hungry':
+          return event.from === 'fed' || event.from === 'satiated' ? 'You are hungry. You should eat.' : 'You are only hungry now.';
+        case 'weak':
+          return event.from === 'fainting' ? 'You are still weak with hunger.' : 'You are weak with hunger. Eat soon, or you will start to pass out.';
+        case 'fainting':
+          return 'You are faint with hunger. You will pass out, and starve if you do not eat.';
+        case 'satiated':
+          return 'You have eaten more than you needed.';
+        default:
+          return event.from === 'satiated' ? undefined : 'You are no longer hungry.';
+      }
+    case 'fainted':
+      return `You pass out from hunger, and come round ${event.turns} turns later.`;
+    case 'rotted':
+      return event.carried ? `The ${describeItem(event.item, lore)} you were carrying have rotted away.` : undefined;
     case 'refused':
       switch (event.reason) {
         case 'nothingHere':

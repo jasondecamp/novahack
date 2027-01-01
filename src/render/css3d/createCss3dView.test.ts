@@ -170,7 +170,7 @@ describe('createCss3dView', () => {
     const { state, container, view } = start(2, 1);
     placeItem(state, 'inkOfMending', 3, 1);
     placeItem(state, 'dagger', 3, 1);
-    const page = giveItem(state, 'pageOfMapping');
+    const page = giveItem(state, 'pageOfMapping', { blessing: 'blessed' });
     view.draw(state);
     // The floor under a thing is plain floor; the thing is an element of its own, and only the topmost shows.
     expect(layerText(state, 'floor', 1).startsWith(' ...')).toBe(true);
@@ -235,6 +235,74 @@ describe('createCss3dView', () => {
     expect(container.querySelector<HTMLElement>('.nh-player')?.hidden).toBe(true);
     expect(container.querySelector('.nh-ring')).not.toBeNull();
     expect(container.querySelector('.nh-stage')).toHaveClass('nh-dark');
+  });
+
+  it('puts a small bar over a creature that has been hurt, filled as far as it has health left', () => {
+    const state = withLevel(createGame({ seed: 1 }), testRoom, 2, 2);
+    const wolf = addCreature(state, 'hollowWolf', 4, 2);
+    const container = document.createElement('div');
+    const view = createCss3dView(container);
+    view.draw(state);
+    const element = () => [...container.querySelectorAll<HTMLElement>('.nh-actor')].find((actor) => actor.textContent === 'd');
+    expect(element()?.classList.contains('nh-hurt')).toBe(false);
+    expect(container.querySelector('.nh-player.nh-hurt')).toBeNull();
+
+    wolf.hp = 6;
+    getPlayer(state).hp = 1;
+    view.apply(state, [{ type: 'waited', actorId: state.playerId }]);
+    expect(element()?.classList.contains('nh-hurt')).toBe(true);
+    expect(element()?.style.getPropertyValue('--nh-health')).toBe('0.750');
+    expect(element()?.dataset.health).toBe('good');
+    // The player's own health is in the status line, not over their head.
+    expect(container.querySelector('.nh-player.nh-hurt')).toBeNull();
+
+    wolf.hp = 2;
+    view.apply(state, [{ type: 'waited', actorId: state.playerId }]);
+    expect(element()?.dataset.health).toBe('poor');
+    wolf.hp = wolf.maxHp;
+    view.apply(state, [{ type: 'waited', actorId: state.playerId }]);
+    expect(element()?.classList.contains('nh-hurt')).toBe(false);
+  });
+
+  it('shows a boss by name with its health once it has been seen, until it dies or the level is left', () => {
+    // The small walled room of the test level is out of sight from the open floor.
+    const state = withLevel(createGame({ seed: 1 }), testRoom, 2, 2);
+    const boss = addCreature(state, 'atrament', 17, 5);
+    const container = document.createElement('div');
+    const view = createCss3dView(container);
+    view.draw(state);
+    const bar = () => container.querySelector<HTMLElement>('.nh-boss');
+    // It is on the level, but the player has not set eyes on it.
+    expect(bar()?.hidden).toBe(true);
+
+    boss.x = 5;
+    boss.y = 2;
+    view.apply(state, [{ type: 'waited', actorId: state.playerId }]);
+    expect(bar()?.hidden).toBe(false);
+    expect(bar()?.getAttribute('role')).toBe('meter');
+    expect(bar()).toHaveAccessibleName('Atrament');
+    expect(bar()?.getAttribute('aria-valuenow')).toBe('70');
+    expect(container.querySelector('.nh-boss-name')?.textContent).toBe('Atrament');
+
+    // Out of sight again, the bar stays as it was last seen.
+    boss.hp = 35;
+    view.apply(state, [{ type: 'waited', actorId: state.playerId }]);
+    expect(bar()?.style.getPropertyValue('--nh-health')).toBe('0.500');
+    boss.x = 17;
+    boss.y = 5;
+    boss.hp = 10;
+    view.apply(state, [{ type: 'waited', actorId: state.playerId }]);
+    expect(bar()?.hidden).toBe(false);
+    expect(bar()?.getAttribute('aria-valuenow')).toBe('35');
+
+    state.actors = [getPlayer(state)];
+    view.apply(state, [{ type: 'waited', actorId: state.playerId }]);
+    expect(bar()?.hidden).toBe(true);
+
+    // No ordinary creature has one, and a level drawn afresh starts without.
+    addCreature(state, 'hollowGiant', 4, 2);
+    view.draw(state);
+    expect(bar()?.hidden).toBe(true);
   });
 
   // The largest level, which is far wider than the stage at the opening size.
@@ -465,9 +533,13 @@ describe('createCss3dView', () => {
       view.apply(state, step(state, { type: 'move', dx: 1, dy: 0 }));
     }
     expect(atrament.glyph).toBe('d');
-    expect(letter()?.classList.contains('nh-morph')).toBe(true);
-    expect(letter()?.textContent).toBe('&');
+    // The letter changes in a wrapper of its own, so that the element standing on the tile is never squashed.
+    expect(letter()?.classList.contains('nh-morph')).toBe(false);
+    expect(letter()?.querySelector('.nh-morph')?.textContent).toBe('&');
+    vi.advanceTimersByTime(250);
+    expect(letter()?.querySelector('.nh-morph')?.textContent).toBe('d');
     vi.runAllTimers();
+    expect(letter()?.querySelector('.nh-morph')).toBeNull();
     expect(letter()?.textContent).toBe('d');
     vi.useRealTimers();
   });

@@ -24,12 +24,13 @@ export type CommandId =
   | 'search'
   | AimedVerb
   | ItemVerb
+  | 'inventory'
   | 'look'
   | 'zoomIn'
   | 'zoomOut';
 
 /** The commands that act on something carried, and so need to be told which. */
-export type ItemVerb = 'drop' | 'drink' | 'read' | 'wield' | 'wear' | 'takeOff' | 'apply' | 'throw' | 'inspect';
+export type ItemVerb = 'drop' | 'eat' | 'drink' | 'read' | 'wield' | 'wear' | 'takeOff' | 'apply' | 'throw';
 
 /** The commands that are done to the tile beside the player, and so need to be told which way. */
 export type AimedVerb = 'kick' | 'close' | 'untrap';
@@ -38,7 +39,7 @@ export const aimedVerbs: readonly AimedVerb[] = ['close', 'kick', 'untrap'];
 
 export const isAimed = (id: CommandId): id is AimedVerb => (aimedVerbs as readonly string[]).includes(id);
 
-export const itemVerbs: readonly ItemVerb[] = ['inspect', 'drink', 'read', 'wield', 'wear', 'takeOff', 'apply', 'throw', 'drop'];
+export const itemVerbs: readonly ItemVerb[] = ['eat', 'drink', 'read', 'wield', 'wear', 'takeOff', 'apply', 'throw', 'drop'];
 
 export const isItemVerb = (id: CommandId): id is ItemVerb => (itemVerbs as readonly string[]).includes(id);
 
@@ -61,6 +62,7 @@ export const commandIds: readonly CommandId[] = [
   'search',
   ...aimedVerbs,
   ...itemVerbs,
+  'inventory',
   'look',
   'zoomIn',
   'zoomOut',
@@ -68,6 +70,7 @@ export const commandIds: readonly CommandId[] = [
 
 const verbLabels: Record<ItemVerb, string> = {
   drop: 'Drop',
+  eat: 'Eat',
   drink: 'Drink',
   read: 'Read',
   wield: 'Wield',
@@ -75,7 +78,6 @@ const verbLabels: Record<ItemVerb, string> = {
   takeOff: 'Take off',
   apply: 'Use',
   throw: 'Throw',
-  inspect: 'Inspect',
 };
 
 const directionLabels: Record<Direction, string> = {
@@ -100,6 +102,7 @@ export const commandLabel = (id: CommandId) => {
   if (id === 'kick') return 'Kick a door';
   if (id === 'close') return 'Close a door';
   if (id === 'untrap') return 'Disarm a trap';
+  if (id === 'inventory') return 'Look through the pack';
   if (id === 'look') return 'Look around';
   if (isItemVerb(id)) return verbLabels[id];
   const dig = id.startsWith('dig');
@@ -117,14 +120,14 @@ export const commandFor = (id: CommandId): Command | undefined => {
   if (id === 'ascend') return { type: 'ascend' };
   if (id === 'pickUp') return { type: 'pickUp' };
   if (id === 'search') return { type: 'search' };
-  // Zooming is the shell's own business, an item verb has to be told which item first, and an aimed one which way.
-  if (id === 'zoomIn' || id === 'zoomOut' || id === 'look' || isItemVerb(id) || isAimed(id)) return undefined;
+  // Zooming and the pack are the shell's own business, an item verb has to be told which item first, and an aimed one which way.
+  if (id === 'zoomIn' || id === 'zoomOut' || id === 'look' || id === 'inventory' || isItemVerb(id) || isAimed(id)) return undefined;
   const type = id.startsWith('dig') ? 'dig' : 'move';
   const direction = directions[id.slice(type.length) as Direction];
   return { type, ...direction };
 };
 
-const build = (keys: Record<Direction, string[]>, wait: string[]): KeyMap => {
+const build = (keys: Record<Direction, string[]>, wait: string[], kick: string[]): KeyMap => {
   const keyMap = {
     wait,
     descend: ['Shift+Period'],
@@ -132,8 +135,9 @@ const build = (keys: Record<Direction, string[]>, wait: string[]): KeyMap => {
     pickUp: ['Comma'],
     search: ['KeyS'],
     close: ['KeyC'],
-    kick: ['KeyF'],
+    kick,
     untrap: ['KeyX'],
+    eat: ['KeyE'],
     drink: ['KeyQ'],
     read: ['KeyR'],
     wield: ['KeyW'],
@@ -142,7 +146,7 @@ const build = (keys: Record<Direction, string[]>, wait: string[]): KeyMap => {
     drop: ['KeyD'],
     apply: ['KeyA'],
     throw: ['KeyT'],
-    inspect: ['KeyI'],
+    inventory: ['KeyI'],
     look: ['Semicolon'],
     zoomIn: ['Equal', 'NumpadAdd'],
     zoomOut: ['Minus', 'NumpadSubtract'],
@@ -164,7 +168,7 @@ export const defaultKeyMap = (): KeyMap => build({
   SouthWest: ['Numpad1'],
   West: ['ArrowLeft', 'Numpad4'],
   NorthWest: ['Numpad7'],
-}, ['Period', 'Numpad5']);
+}, ['Period', 'Numpad5'], ['KeyK']);
 
 /** The letters the vi editor moves with, which the genre grew up on. */
 export const viKeyMap = (): KeyMap => build({
@@ -176,7 +180,8 @@ export const viKeyMap = (): KeyMap => build({
   SouthWest: ['KeyB'],
   West: ['KeyH'],
   NorthWest: ['KeyY'],
-}, ['Period']);
+  // K is north here, so the kick keeps to F.
+}, ['Period'], ['KeyF']);
 
 type KeyPress = { code: string; shiftKey: boolean; ctrlKey: boolean; altKey: boolean; metaKey: boolean };
 
@@ -219,23 +224,52 @@ const codeLabels: Record<string, string> = {
   ArrowDown: 'Down arrow',
   ArrowLeft: 'Left arrow',
   ArrowRight: 'Right arrow',
-  Period: '.',
-  Semicolon: ';',
-  Equal: '=',
-  Minus: '-',
   NumpadAdd: 'Number pad +',
   NumpadSubtract: 'Number pad -',
-  Comma: ',',
   Space: 'Space',
   Enter: 'Enter',
 };
 
-/** A key as the settings show it: `Shift + Up arrow`, `Number pad 8`, `H`. */
+// What the keys that type a character type, plain and with Shift, on the
+// common (US) layout. A binding is a physical key, so on another layout the
+// character shown may not be the one printed on it.
+const typed: Record<string, readonly [plain: string, shifted: string]> = {
+  Period: ['.', '>'],
+  Comma: [',', '<'],
+  Semicolon: [';', ':'],
+  Quote: ['\'', '"'],
+  Slash: ['/', '?'],
+  Backslash: ['\\', '|'],
+  BracketLeft: ['[', '{'],
+  BracketRight: [']', '}'],
+  Backquote: ['`', '~'],
+  Equal: ['=', '+'],
+  Minus: ['-', '_'],
+  Digit1: ['1', '!'],
+  Digit2: ['2', '@'],
+  Digit3: ['3', '#'],
+  Digit4: ['4', '$'],
+  Digit5: ['5', '%'],
+  Digit6: ['6', '^'],
+  Digit7: ['7', '&'],
+  Digit8: ['8', '*'],
+  Digit9: ['9', '('],
+  Digit0: ['0', ')'],
+};
+
+/**
+ * A key as the player would name it: the character it types where it types
+ * one, so `w` and `W`, `.` and `>`; otherwise the key's name, as in
+ * `Up arrow`, `Shift + Up arrow`, and `Number pad 8`.
+ */
 export const keyLabel = (key: string) => {
   const shifted = key.startsWith('Shift+');
   const code = shifted ? key.slice('Shift+'.length) : key;
-  const label = codeLabels[code]
-    ?? code.replace(/^Key/, '').replace(/^Digit/, '').replace(/^Numpad/, 'Number pad ');
+  const letter = /^Key([A-Z])$/.exec(code)?.[1];
+  if (letter != null) return shifted ? letter : letter.toLowerCase();
+  const characters = typed[code];
+  if (characters != null) return characters[shifted ? 1 : 0];
+  const label = codeLabels[code] ?? code.replace(/^Numpad/, 'Number pad ');
   return shifted ? `Shift + ${label}` : label;
 };
 

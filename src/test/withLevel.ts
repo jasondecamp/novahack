@@ -63,10 +63,12 @@ export const addCreature = (state: GameState, kind: CreatureId, x: number, y: nu
   return creature;
 };
 
-type ItemOptions = { tier?: number; blessing?: Blessing };
+type ItemOptions = { tier?: number; blessing?: Blessing } & Pick<Item, 'of' | 'died' | 'eaten'>;
 
-const makeItem = (state: GameState, kind: ItemId, x: number, y: number, { tier = 0, blessing = 'uncursed' }: ItemOptions): Item => {
-  const item: Item = { id: state.nextItemId, kind, tier, blessing, x, y };
+const makeItem = (
+  state: GameState, kind: ItemId, x: number, y: number, { tier = 0, blessing = 'uncursed', ...rest }: ItemOptions,
+): Item => {
+  const item: Item = { id: state.nextItemId, kind, tier, blessing, x, y, ...rest };
   state.nextItemId += 1;
   return item;
 };

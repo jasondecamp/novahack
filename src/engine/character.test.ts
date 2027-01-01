@@ -78,11 +78,11 @@ describe('a new character', () => {
     const state = createGame({ seed: 4, character: as('xeno', 'sneak') });
     expect(getPlayer(state).glyph).toBe('X');
     expect(state.inventory.map((item) => [item.letter, item.kind])).toEqual([
-      ['a', 'dagger'], ['b', 'paddedJacket'], ['c', 'pageOfPassage'],
+      ['a', 'dagger'], ['b', 'paddedJacket'], ['c', 'pageOfPassage'], ['d', 'ration'],
     ]);
     expect(state.equipped).toEqual({ weapon: state.inventory[0]?.id, armour: state.inventory[1]?.id });
     expect(state.growth.skills).toMatchObject({ stealth: 1, blades: 1, armour: 0 });
-    expect(new Set([...state.items, ...state.inventory].map((item) => item.id)).size).toBe(state.items.length + 3);
+    expect(new Set([...state.items, ...state.inventory].map((item) => item.id)).size).toBe(state.items.length + 4);
   });
 
   it('is the same every time for the same seed and choices, and differs by role in what the level holds', () => {

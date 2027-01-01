@@ -57,6 +57,15 @@ export type CreatureKind = {
    * becomes the next of these, fighting with that creature's numbers.
    */
   shifts?: readonly string[];
+  /** One of the great ones of the dungeon. A view shows its name and its health for as long as the fight lasts. */
+  boss?: boolean;
+  /**
+   * What it leaves to be eaten, if it leaves anything: how heavy the remains
+   * are, which is how long they take to eat, and how much they feed. The
+   * figures are NetHack's for the nearest creature it has. `effect` is what
+   * eating them all does.
+   */
+  remains?: { mass: number; nutrition: number; effect?: RemainsEffect };
   /**
    * How its letter is drawn, beyond what its state does to it: `hollow` is
    * an outline with nothing inside, `spectral` comes and goes, and `ink` is
@@ -64,6 +73,9 @@ export type CreatureKind = {
    */
   look?: 'hollow' | 'spectral' | 'ink';
 };
+
+/** What eating a creature's remains to the end can do: quicken the eater for a while, or make them stronger. */
+export type RemainsEffect = 'quicken' | 'strength';
 
 /**
  * The creatures of the void: the dead and the emptied (docs/PLAN.md, "The
@@ -100,6 +112,7 @@ export const creatureKinds = {
     weight: 5,
     experience: 4,
     small: true,
+    remains: { mass: 20, nutrition: 250 },
     look: 'hollow',
   },
   husk: {
@@ -117,6 +130,7 @@ export const creatureKinds = {
     experience: 8,
     opens: true,
     gear: { odds: 4, weapons: ['dagger', 'club'], armour: ['paddedJacket'] },
+    remains: { mass: 1450, nutrition: 400 },
     look: 'hollow',
   },
   hollowWolf: {
@@ -132,6 +146,7 @@ export const creatureKinds = {
     toughness: 2,
     weight: 4,
     experience: 10,
+    remains: { mass: 500, nutrition: 250, effect: 'quicken' },
     look: 'hollow',
   },
   spectre: {
@@ -168,6 +183,7 @@ export const creatureKinds = {
     breaks: true,
     takes: ['weapon', 'armour'],
     gear: { odds: 3, weapons: ['club', 'mace'] },
+    remains: { mass: 2250, nutrition: 750, effect: 'strength' },
     look: 'hollow',
   },
   hollowKnight: {
@@ -204,6 +220,7 @@ export const creatureKinds = {
     opens: true,
     breaks: true,
     look: 'ink',
+    boss: true,
     shifts: ['hollowWolf', 'hollowGiant'],
   },
 } as const satisfies Record<string, CreatureKind>;
