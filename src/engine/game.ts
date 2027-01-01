@@ -74,6 +74,8 @@ const chokeOdds = 20;
 const vomitCost = 1000;
 /** A creature that leaves remains at all leaves them one death in this many: fewer for the small (NetHack's figures, about). */
 const remainsOdds = { usual: 2, small: 3 } as const;
+/** Remains this many turns old have plainly gone bad, and are called faded: it is the age past which they are always tainted. */
+const fadeTurns = 175;
 /** Remains are gone after this many turns (NetHack's figure, about). */
 const rotAwayTurns = 250;
 /** What remains that have gone off do to whoever eats them, and what tainted ones do, at the least and the most. */
@@ -374,6 +376,13 @@ const catchUp = (state: GameState, elapsed: number) => {
   });
 };
 
+// Remains old enough to be bad beyond doubt are marked as looking it.
+const fade = (items: readonly Item[], now: number) => {
+  items.forEach((item) => {
+    if (item.kind === 'remains' && now - (item.died ?? now) >= fadeTurns * actionTime) item.faded = true;
+  });
+};
+
 // Whether remains have lain so long that nothing is left of them.
 const rottedAway = (item: Item, now: number) =>
   item.kind === 'remains' && now - (item.died ?? now) > rotAwayTurns * actionTime;
@@ -404,6 +413,7 @@ const changeLevel = (state: GameState, depth: number, from: 'above' | 'below', f
     state.actors = [player, ...kept.actors];
     // What was left to rot here has rotted.
     state.items = kept.items.filter((item) => !rottedAway(item, player.readyAt));
+    fade(state.items, player.readyAt);
     state.refilledHere = kept.refilled;
   } else {
     const made = generateLevel(state.seed, depth);
@@ -1616,8 +1626,10 @@ const starve = (state: GameState, player: Actor, turns: number, from: HungerStag
   state.nutrition -= out;
 };
 
-// Remains that have lain too long are gone, wherever they are.
+// Remains that have lain long look it, and those that have lain too long are gone, wherever they are.
 const rot = (state: GameState, player: Actor, events: GameEvent[]) => {
+  fade(state.items, state.time);
+  fade(state.inventory, state.time);
   const gone = (item: Item) => rottedAway(item, state.time);
   if (!state.items.some(gone) && !state.inventory.some(gone)) return;
   state.items.filter(gone).forEach((item) => events.push({ type: 'rotted', item, x: item.x, y: item.y, carried: false }));

@@ -149,6 +149,8 @@ export type Item = {
   of?: string;
   /** For remains: the game time the creature died at, which is how fresh they are. */
   died?: number;
+  /** For remains: they are old enough that anyone can see they have gone bad. */
+  faded?: boolean;
   /** For food that has been started on and left: how many turns' worth has been eaten. */
   eaten?: number;
 };
@@ -206,12 +208,14 @@ export type Lore = {
 /**
  * What the player would call an item: its true name if they know it, and how
  * it looks if they don't. Equipment is always known, tier and all, and so is
- * food: whose remains these are, and whether a thing has been started on.
+ * food: whose remains these are, whether they have plainly gone bad, and
+ * whether a thing has been started on.
  */
-export const describeItem = (item: Pick<Item, 'kind' | 'tier' | 'of' | 'eaten'>, lore: Lore): string => {
+export const describeItem = (item: Pick<Item, 'kind' | 'tier' | 'of' | 'eaten' | 'faded'>, lore: Lore): string => {
   const kind: ItemKind = itemKinds[item.kind];
   if (kind.class === 'food') {
-    const name = item.kind === 'remains' ? `${creatureKind(item.of ?? '')?.name ?? 'unknown'} remains` : kind.name;
+    const remains = `${item.faded === true ? 'faded ' : ''}${creatureKind(item.of ?? '')?.name ?? 'unknown'} remains`;
+    const name = item.kind === 'remains' ? remains : kind.name;
     return item.eaten == null ? name : `partly eaten ${name}`;
   }
   if (kind.class === 'weapon' || kind.class === 'armour') {

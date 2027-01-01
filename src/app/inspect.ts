@@ -39,6 +39,7 @@ const itemLines = (state: GameState, item: Item): string[] => {
   } else if (kind.class === 'food') {
     const meal = mealOf(item);
     lines.push(kind.description);
+    if (item.faded === true) lines.push('These have faded: no one could think them fit to eat.');
     if (meal != null) {
       const left = meal.turns - (item.eaten ?? 0);
       lines.push(`${item.eaten == null ? 'Eating it takes' : 'What is left takes'} ${left} ${left === 1 ? 'turn' : 'turns'}.`);

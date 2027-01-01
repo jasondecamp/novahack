@@ -303,6 +303,22 @@ describe('remains', () => {
     }
   });
 
+  it('are called faded once they are old enough to be bad beyond doubt, and not before', () => {
+    const state = inRoom();
+    const lying = placeItem(state, 'remains', 5, 5, { of: 'hollowRat', died: 0 });
+    const held = giveItem(state, 'remains', { of: 'hollowWolf', died: 0 });
+    state.time = 17300;
+    getPlayer(state).readyAt = 17300;
+    step(state, wait);
+    expect(describeItem(lying, state.lore)).toBe('hollow rat remains');
+    step(state, wait);
+    expect(describeItem(lying, state.lore)).toBe('faded hollow rat remains');
+    expect(describeItem(held, state.lore)).toBe('faded hollow wolf remains');
+    // Whatever is called faded is tainted, whatever the luck.
+    getPlayer(state).hp = 999;
+    expect(step(state, { type: 'eat', item: held.id })).toContainEqual(expect.objectContaining({ type: 'sickened', tainted: true }));
+  });
+
   it('rot away to nothing after two hundred and fifty turns, on the floor, in the pack, and on a level left behind', () => {
     const state = inRoom();
     const lying = placeItem(state, 'remains', 5, 5, { of: 'hollowRat', died: 0 });
