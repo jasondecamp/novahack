@@ -6,7 +6,7 @@ import { readRecords } from '../../records';
 import { App } from './App';
 
 const map = () => screen.getByRole('application', { name: 'Dungeon map' });
-const statusValue = (label: string) => screen.getByText(label).nextSibling?.textContent;
+const statusValue = (label: string) => screen.getByText(label).nextElementSibling?.textContent;
 const sheet = () => screen.getByRole('region', { name: 'Character' });
 const openDetails = (user: ReturnType<typeof userEvent.setup>) =>
   user.click(within(sheet()).getByRole('button', { name: /^Details/ }));
@@ -85,13 +85,13 @@ describe('making a character', () => {
 
     expect(sheet()).toHaveTextContent('Vesper Lane');
     expect(sheet()).toHaveTextContent('Xeno Sneak, level 1');
-    expect(sheet()).toHaveTextContent(`Health ${statusValue('Health')}`);
+    expect(statusValue('Health')).toMatch(/^\d+ of \d+$/);
     expect(within(sheet()).queryByText('Far sight')).not.toBeInTheDocument();
     await openDetails(user);
     expect(within(sheet()).getByText('Far sight')).toBeInTheDocument();
     expect(statusValue('Seed')).toBe('5');
     expect(map().querySelector('.nh-player')).toHaveTextContent('X');
-    expect(screen.getByRole('region', { name: 'Inventory' })).toHaveTextContent('dagger (in hand)');
+    expect(screen.getByRole('region', { name: 'In use' })).toHaveTextContent('dagger (in hand)');
     unmount();
 
     render(<App seed={5} random={sequence(0.5)} />);
@@ -135,18 +135,18 @@ describe('the character sheet', () => {
     expect(sheet()).not.toHaveTextContent('as far as it goes');
   });
 
-  it('lists what is in use above the rest, and counts like things under one letter', () => {
+  it('lists what is in use beside the map, and counts the rest', () => {
     const state = withLevel(createGame({ seed: 5 }), testRoom, 1, 1);
     giveItem(state, 'blastingCharge');
     state.equipped = { weapon: giveItem(state, 'mace').id };
     giveItem(state, 'blastingCharge');
     giveItem(state, 'blastingCharge');
     render(<App game={state} random={sequence(0)} />);
-    const inventory = screen.getByRole('region', { name: 'Inventory' });
-    const headings = within(inventory).getAllByRole('heading').map((heading) => heading.textContent);
-    expect(headings).toEqual(['In use', 'Carrying']);
-    const rows = within(inventory).getAllByRole('listitem').map((row) => row.textContent);
-    expect(rows).toEqual(['bmace (in hand)', 'a3 × blasting charge']);
+    const inUse = screen.getByRole('region', { name: 'In use' });
+    const rows = within(inUse).getAllByRole('listitem').map((row) => row.textContent);
+    expect(rows).toEqual(['bmace (in hand)']);
+    // Like things go under one letter, so three charges are one more thing in the pack.
+    expect(inUse).toHaveTextContent('1 more in the pack.');
   });
 
   it('says so when a cursed thing is taken up, and when a creature dies and leaves something', async () => {
@@ -174,7 +174,7 @@ describe('the character sheet', () => {
     state.growth.training.blades = 30;
     render(<App game={state} random={sequence(0)} />);
     // Health is always in view; the rest opens on request, and says when there is something to spend.
-    expect(sheet()).toHaveTextContent('Health 24 of 24');
+    expect(statusValue('Health')).toBe('24 of 24');
     expect(sheet()).not.toHaveTextContent('Attributes');
     expect(within(sheet()).getByRole('button', { name: 'Details (2 points to spend)' })).toHaveAttribute('aria-expanded', 'false');
     await openDetails(user);
@@ -189,7 +189,7 @@ describe('the character sheet', () => {
     await user.click(within(sheet()).getByRole('button', { name: 'Raise strength' }));
     expect(screen.getByText('Your strength is now 11.')).toBeInTheDocument();
     expect(within(sheet()).queryByRole('button', { name: 'Raise strength' })).not.toBeInTheDocument();
-    expect(statusValue('Time')).toBe('0');
+    expect(statusValue('Turn')).toBe('0');
     expect(within(sheet()).getByRole('button', { name: 'Hide details' })).toBeInTheDocument();
   });
 });
@@ -283,7 +283,7 @@ describe('the end of a run', () => {
 
     expect(screen.queryByText('You die.')).not.toBeInTheDocument();
     expect(statusValue('Health')).toBe('1 of 24');
-    expect(statusValue('Time')).toBe('0');
+    expect(statusValue('Turn')).toBe('0');
     expect(sheet()).toHaveTextContent('(cheat mode)');
 
     // Dying again records a second run, marked, and a marked run stays marked.

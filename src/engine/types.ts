@@ -1,4 +1,5 @@
 import type { AttributeName, Attributes, Character, SkillId, TraitId } from './character';
+import type { RemainsEffect } from './creatures';
 import type { CarriedItem, InkEffect, Item, ItemId, Lore, PageEffect } from './items';
 import type { RngState } from './rng';
 import type { Trap, TrapId } from './traps';
@@ -123,6 +124,13 @@ export type GameState = {
   lore: Lore;
   /** Passing states of the player, each by the game time at which it ends. */
   effects: { quickUntil: number; slowUntil: number };
+  /**
+   * How fed the player is, in NetHack's units: it falls by one a turn, and a
+   * ration is worth 800. `hungerStage` says what a figure means.
+   */
+  nutrition: number;
+  /** A wall the player began to break and was stopped at: where, and how many turns' work is done. Going back to it takes up from there. */
+  digging?: { x: number; y: number; done: number };
   /** The levels the player has left, by depth. Nothing on them moves until the player returns. */
   floors: Record<number, Floor>;
   /** The creatures that have fallen to a level while the player was not on it, by depth. They are there when the player next is. */
@@ -140,10 +148,18 @@ export type GameState = {
   cheated: boolean;
   /**
    * Set when the run has ended: in death, with the kind of creature that did
-   * it, or of trap, or of thing that burst; in getting out with the glyph; or in the player giving it up.
+   * it, or of trap, or of thing that burst, or `starvation`, `choking`, or `taintedRemains`; in getting out
+   * with the glyph; or in the player giving it up.
    */
   over?: { outcome: 'died'; killedBy: string } | { outcome: 'won' } | { outcome: 'abandoned' };
 };
+
+/**
+ * How fed the player is. `hungry` is only a warning; the `weak` are less
+ * strong; the `fainting` pass out now and then, and starve if it goes on.
+ * The `satiated` have eaten more than they needed.
+ */
+export type HungerStage = 'satiated' | 'fed' | 'hungry' | 'weak' | 'fainting';
 
 /** One step on the grid; -1, 0, or 1 on each axis. */
 export type Step = -1 | 0 | 1;
@@ -152,7 +168,8 @@ export type Command =
   /** Walk a step, or attack whoever stands there. */
   | { type: 'move'; dx: Step; dy: Step }
   | { type: 'dig'; dx: Step; dy: Step }
-  | { type: 'pickUp' }
+  /** Pick up what lies here: the things named by id, or the topmost if none are. */
+  | { type: 'pickUp'; items?: readonly number[] }
   /** Look over the eight tiles around for what is hidden. */
   | { type: 'search' }
   /** Kick a door in. */
@@ -161,13 +178,18 @@ export type Command =
   | { type: 'close'; dx: Step; dy: Step }
   /** Take apart a trap that has been found. */
   | { type: 'untrap'; dx: Step; dy: Step }
-  /** The item commands name what they act on by its id. */
+  /**
+   * The item commands name what they act on by its id. Drinking, reading, wielding, and wearing
+   * also take a thing lying where the player stands, which is picked up first.
+   */
   | { type: 'drop'; item: number }
   | { type: 'drink'; item: number }
   | { type: 'read'; item: number }
   | { type: 'wield'; item: number }
   | { type: 'wear'; item: number }
   | { type: 'takeOff'; item: number }
+  /** Eat a thing carried, or one lying where the player stands. It takes as many turns as the meal does, unless something breaks in. */
+  | { type: 'eat'; item: number }
   /** Throw a thing that way. */
   | { type: 'throw'; item: number; dx: Step; dy: Step }
   /** Spend a skill point on a skill that has been used enough. */
@@ -258,6 +280,25 @@ export type GameEvent =
   | { type: 'kicked'; x: number; y: number; broke: boolean }
   /** A trap was taken apart, or the attempt `failed`. */
   | { type: 'disarmed'; trap: TrapId; x: number; y: number; failed: boolean }
+  /** The player began a meal, or `resumed` one left unfinished. */
+  | { type: 'eating'; item: Item; resumed: boolean }
+  /** The player finished a meal, with what it did to them beyond feeding them, if anything. `x`, `y` is where they ate it. */
+  | { type: 'ate'; item: Item; x: number; y: number; effect?: RemainsEffect }
+  /** Remains that had gone off made the player ill, and `tainted` ones were spat out. */
+  | { type: 'sickened'; item: Item; x: number; y: number; tainted: boolean; damage: number }
+  /** The player ate past what they could hold, and `survived` by bringing it up or did not. */
+  | { type: 'choked'; item: Item; survived: boolean }
+  /**
+   * Something the player was in the middle of was broken off: a creature
+   * came into view, something struck at them, or, at a meal, they are `full`.
+   */
+  | { type: 'interrupted'; what: 'eat' | 'dig'; by: 'seen' | 'attacked' | 'full' }
+  /** How fed the player is changed. */
+  | { type: 'hunger'; stage: HungerStage; from: HungerStage }
+  /** The player passed out from hunger for that many turns. */
+  | { type: 'fainted'; turns: number }
+  /** Remains rotted away to nothing: on the floor at `x`, `y`, or `carried` in the pack. */
+  | { type: 'rotted'; item: Item; x: number; y: number; carried: boolean }
   /** A command that could not be carried out, and why. */
   | {
     type: 'refused';

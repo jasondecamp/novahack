@@ -1,14 +1,15 @@
 import {
-  abandonRun, createGame, creatureKind, describeItem, experienceToGo, fighting, getPlayer, holdsGlyph, itemKinds, itemLetters,
-  loadGame, markCheated, rankNames, roles, saveGame, skillIds, step, trainingFor, trapKind,
+  abandonRun, createGame, creatureKind, describeItem, experienceToGo, fighting, getPlayer, holdsGlyph, hungerStage, itemKinds, itemLetters,
+  loadGame, markCheated, rankNames, roles, saveGame, skillIds, stacksWith, step, trainingFor, trapKind,
 } from '../engine';
 import type {
-  AttributeName, Attributes, Character, Command, GameEvent, GameOptions, GameState, ItemClass, SkillId, TraitId,
+  AttributeName, Attributes, Character, Command, GameEvent, GameOptions, GameState, HungerStage, Item, ItemClass, SkillId,
+  TraitId,
 } from '../engine';
 import { itemType } from '../render/typography';
 import type { View } from '../render/view';
 import { seenHere } from './inspect';
-import { describeEvent } from './messages';
+import { alertFor, describeEvent } from './messages';
 
 /** One thing the player carries, as the inventory panel shows it. */
 export type CarriedEntry = {
@@ -22,6 +23,18 @@ export type CarriedEntry = {
   /** The weight its name is set in: heavier for better quality. */
   weight: number;
   /** How many are carried under the letter. Only things that are alike in every way stack. */
+  count: number;
+};
+
+/** Things lying where the player stands, as a menu shows them: those alike in every way are one entry. */
+export type FloorEntry = {
+  /** The topmost of them, which is the one a command for the entry names. */
+  id: number;
+  /** Every one of them. */
+  ids: readonly number[];
+  name: string;
+  class: ItemClass;
+  weight: number;
   count: number;
 };
 
@@ -67,11 +80,17 @@ export type GameSnapshot = {
   defence: number;
   /** What the player carries, in the order of its letters. */
   inventory: readonly CarriedEntry[];
+  /** What lies where the player stands, topmost first. */
+  floor: readonly FloorEntry[];
   /** The passing states the player is in. */
   states: readonly string[];
   holdsGlyph: boolean;
   cheated: boolean;
   ending: Ending | undefined;
+  /** How fed the player is. */
+  hunger: HungerStage;
+  /** What the last step told the player that they must not miss. One to `hold` stays until a key is pressed. */
+  alert: { text: string; hold: boolean } | undefined;
   /** The most recent messages, oldest first. */
   messages: readonly string[];
 };
@@ -80,6 +99,8 @@ export type GameStore = {
   getSnapshot: () => GameSnapshot;
   subscribe: (listener: () => void) => () => void;
   dispatch: (command: Command) => void;
+  /** Puts away an alert the player has seen. */
+  acknowledge: () => void;
   /** Adds a line to the message log that no event in the game gave rise to. */
   say: (message: string) => void;
   /** Hands the game to a view, which draws it at once. Returns the detach. */
@@ -101,8 +122,34 @@ const messageLimit = 5;
 const letterOrder = (letter: string) => itemLetters.indexOf(letter);
 
 /** The order the pack lists kinds of thing in. Within a kind, things go by their letters. */
-const classOrder: readonly ItemClass[] = ['weapon', 'armour', 'ink', 'page', 'tool', 'charge', 'glyph'];
+export const classOrder: readonly ItemClass[] = ['weapon', 'armour', 'food', 'ink', 'page', 'tool', 'charge', 'glyph'];
 const classRank = (item: { kind: keyof typeof itemKinds }) => classOrder.indexOf(itemKinds[item.kind].class);
+
+// What lies where the player stands, topmost first, with things alike in every way counted together.
+const floorEntries = (state: GameState): FloorEntry[] => {
+  const player = getPlayer(state);
+  const stacks: Item[][] = [];
+  state.items.filter((item) => item.x === player.x && item.y === player.y).reverse().forEach((item) => {
+    const stack = stacks.find(([first]) => first != null && stacksWith(first, item));
+    if (stack == null) stacks.push([item]);
+    else stack.push(item);
+  });
+  return stacks.flatMap((stack) => {
+    const [top] = stack;
+    if (top == null) return [];
+    return [{
+      id: top.id,
+      ids: stack.map((item) => item.id),
+      name: describeItem(top, state.lore),
+      class: itemKinds[top.kind].class,
+      weight: itemType(top).weight,
+      count: stack.length,
+    }];
+  });
+};
+
+/** How fed the player is, as the status shows it: nothing, when they are neither full nor in want. */
+const hungerNames = { satiated: ['Satiated'], fed: [], hungry: ['Hungry'], weak: ['Weak'], fainting: ['Fainting'] } as const;
 
 const isState = (from: GameOptions | GameState): from is GameState => 'level' in from;
 
@@ -110,7 +157,16 @@ const isState = (from: GameOptions | GameState): from is GameState => 'level' in
 export const withArticle = (name: string) => `${/^[aeiou]/i.test(name) ? 'an' : 'a'} ${name}`;
 
 /** What a run was ended by, as an epitaph says it. */
+/** The ends that are nobody's doing, as an epitaph says them after `Killed by`. */
+const otherEnds: Record<string, string> = {
+  starvation: 'starvation',
+  choking: 'choking on a meal',
+  taintedRemains: 'tainted remains',
+};
+
 export const killerName = (killedBy: string) => {
+  const end = otherEnds[killedBy];
+  if (end != null) return end;
   const thing = killedBy in itemKinds ? itemKinds[killedBy as keyof typeof itemKinds].name : undefined;
   const name = creatureKind(killedBy)?.name ?? trapKind(killedBy)?.name ?? thing ?? 'something';
   return /^[A-Z]/.test(name) ? `the ${name}` : withArticle(name);
@@ -128,7 +184,7 @@ export const createGameStore = (from: GameOptions | GameState): GameStore => {
   // The game as it stood on arriving at this level, for cheat mode.
   let onArrival = saveGame(state);
 
-  const snap = (messages: readonly string[]): GameSnapshot => {
+  const snap = (messages: readonly string[], alert?: GameSnapshot['alert']): GameSnapshot => {
     const player = getPlayer(state);
     const { growth } = state;
     const { caps } = roles[state.character.role];
@@ -183,14 +239,18 @@ export const createGameStore = (from: GameOptions | GameState): GameStore => {
             count: state.inventory.filter((other) => other.letter === item.letter).length,
           };
         }),
+      floor: floorEntries(state),
       states: [
         ...(player.readyAt < state.effects.quickUntil ? ['Quick'] : []),
         ...(player.readyAt < state.effects.slowUntil ? ['Slow'] : []),
         ...(player.held != null ? ['Held'] : []),
+        ...hungerNames[hungerStage(state.nutrition)],
       ],
       holdsGlyph: holdsGlyph(state),
       cheated: state.cheated,
       ending: state.over,
+      hunger: hungerStage(state.nutrition),
+      alert: state.over == null ? alert : undefined,
       messages,
     };
   };
@@ -206,7 +266,7 @@ export const createGameStore = (from: GameOptions | GameState): GameStore => {
       (event.type === 'moved' && event.actorId === state.playerId) || event.type === 'arrived');
     const here = arrived && state.over == null ? seenHere(state) : undefined;
     if (here != null) added.push(here);
-    snapshot = snap([...snapshot.messages, ...added].slice(-messageLimit));
+    snapshot = snap([...snapshot.messages, ...added].slice(-messageLimit), alertFor(events, state));
     listeners.forEach((listener) => listener());
   };
 
@@ -223,6 +283,11 @@ export const createGameStore = (from: GameOptions | GameState): GameStore => {
       if (events.some((event) => event.type === 'arrived') && state.over == null) onArrival = saveGame(state);
       views.forEach((view) => view.apply(state, events));
       publish(events);
+    },
+    acknowledge: () => {
+      if (snapshot.alert == null) return;
+      snapshot = snap(snapshot.messages);
+      listeners.forEach((listener) => listener());
     },
     say: (message) => {
       snapshot = snap([...snapshot.messages, message].slice(-messageLimit));

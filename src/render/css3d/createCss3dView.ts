@@ -1,5 +1,5 @@
 import {
-  apparent, getPlayer, isSolid, isVisible, itemColour, itemGlyphs, itemKinds, sightRadius, terrainAt,
+  apparent, creatureKind, getPlayer, isSolid, isVisible, itemColour, itemGlyphs, itemKinds, sightRadius, terrainAt,
 } from '../../engine';
 import type { GameEvent, GameState, Item } from '../../engine';
 import type { View } from '../view';
@@ -8,6 +8,9 @@ import { layerRuns, sideRuns } from './layers';
 import type { Layer, LayerRun } from './layers';
 import { knowledgeOf } from '../text/renderText';
 import { actorType, itemType } from '../typography';
+
+/** How a share of health left is coloured: well, hurt, or nearly done for. */
+const healthBand = (share: number) => (share > 0.5 ? 'good' : share > 0.25 ? 'fair' : 'poor');
 
 export type Css3dOptions = {
   /** The colour of the player's letter: their role's first colour. */
@@ -115,7 +118,21 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
   // The tile being looked at, if the player is looking around.
   let cursorAt: { x: number; y: number } | undefined;
 
-  stage.append(world);
+  // The name and health of a boss the player has met, laid over the view and not part of the world.
+  const bossBar = document.createElement('div');
+  bossBar.className = 'nh-boss';
+  bossBar.setAttribute('role', 'meter');
+  bossBar.setAttribute('aria-valuemin', '0');
+  bossBar.hidden = true;
+  const bossName = document.createElement('span');
+  bossName.className = 'nh-boss-name';
+  const bossHealth = document.createElement('span');
+  bossHealth.className = 'nh-boss-health';
+  bossBar.append(bossName, bossHealth);
+  // Whether the player has set eyes on the boss of this level since arriving.
+  let bossMet = false;
+
+  stage.append(world, bossBar);
   container.append(stage);
   const actors = new Map<number, HTMLElement>();
   /** Creatures part-way through a change of shape, whose letters have yet to be swapped. */
@@ -284,15 +301,23 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
   // A creature changing shape in sight: its letter sinks flat into the floor,
   // and halfway through, while there is nothing of it to read, the new letter
   // takes its place and rises. Until then the old letter is left standing.
+  // The letter changes inside a wrapper of its own: the element it stands in
+  // is placed by its transform, and to squash that would be to move it.
   const morph = (id: number, element: HTMLElement) => {
     clearTimeout(morphs.get(id));
-    element.classList.remove('nh-morph');
-    void element.offsetWidth;
-    element.classList.add('nh-morph');
+    const letter = document.createElement('span');
+    letter.className = 'nh-morph';
+    letter.textContent = element.textContent;
+    element.replaceChildren(letter);
+    const glyphNow = () => (actors.get(id) === element ? current?.actors.find((candidate) => candidate.id === id)?.glyph : undefined);
     morphs.set(id, setTimeout(() => {
-      morphs.delete(id);
-      const actor = current?.actors.find((candidate) => candidate.id === id);
-      if (actor != null && actors.get(id) === element) element.textContent = actor.glyph;
+      letter.textContent = glyphNow() ?? letter.textContent;
+      // The wrapper goes when the change is done, and the letter stands as any other does.
+      morphs.set(id, setTimeout(() => {
+        morphs.delete(id);
+        const glyph = glyphNow();
+        if (glyph != null) element.textContent = glyph;
+      }, morphTime / 2));
     }, morphTime / 2));
   };
 
@@ -510,8 +535,33 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
         }
         element.classList.toggle('nh-faint', over);
         stand(element, actor.x, actor.y);
+        // One that has been hurt carries a small bar over it, filled as far as it has health left.
+        const share = Math.max(0, actor.hp / actor.maxHp);
+        const hurt = !over && share < 1;
+        element.classList.toggle('nh-hurt', hurt);
+        if (hurt) {
+          element.style.setProperty('--nh-health', share.toFixed(3));
+          element.dataset.health = healthBand(share);
+        }
       }
     });
+
+    // A boss's bar comes up when the player first sees it and stays up, as
+    // they last saw it, until it dies or they leave its level.
+    const boss = over ? undefined : state.actors.find((actor) => creatureKind(actor.kind)?.boss === true);
+    if (boss != null && isVisible(state.level, boss.x, boss.y)) {
+      const share = Math.max(0, boss.hp / boss.maxHp);
+      bossMet = true;
+      bossName.textContent = creatureKind(boss.kind)?.name ?? '';
+      bossBar.setAttribute('aria-label', bossName.textContent);
+      bossBar.setAttribute('aria-valuemax', String(boss.maxHp));
+      bossBar.setAttribute('aria-valuenow', String(Math.max(0, boss.hp)));
+      bossBar.style.setProperty('--nh-health', share.toFixed(3));
+      bossBar.dataset.health = healthBand(share);
+    }
+    if (boss == null) bossMet = false;
+    bossBar.hidden = !bossMet;
+
     actors.forEach((element, id) => {
       if (seen.has(id)) return;
       element.remove();
@@ -555,6 +605,8 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
 
   const clear = () => {
     world.replaceChildren();
+    bossMet = false;
+    bossBar.hidden = true;
     morphs.forEach((timer) => clearTimeout(timer));
     morphs.clear();
     timers.forEach((timer) => clearTimeout(timer));
@@ -731,7 +783,9 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
     // Anything that changes where an actor is or how it fares changes its type.
     if (events.some((event) =>
       event.type === 'moved' || event.type === 'died' || event.type === 'attacked' || event.type === 'shifted' || event.type === 'sprung' ||
-      event.type === 'used' || event.type === 'sightChanged' || event.type === 'levelRevealed')) {
+      event.type === 'used' || event.type === 'sightChanged' || event.type === 'levelRevealed' ||
+      // What hurts from a distance, and the mending that goes on while the player waits, move a health bar.
+      event.type === 'thrown' || event.type === 'blasted' || event.type === 'waited')) {
       syncActors(state);
       aim(state);
     }

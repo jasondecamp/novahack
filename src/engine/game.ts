@@ -5,7 +5,7 @@ import {
 import type { AttributeName, SkillId } from './character';
 import { creatureKind } from './creatures';
 import { generateLevel, lastDepth } from './generate';
-import { itemKinds, letterFor, throwRange } from './items';
+import { itemKinds, letterFor, mealOf, throwRange } from './items';
 import type { CarriedItem, Item, ItemId } from './items';
 import {
   blocksWay, canStride, findTerrain, inBounds, isDoor, isFixed, isShut, isSolid, isVisible, setTerrain, terrainAt, tileIndex,
@@ -20,7 +20,7 @@ import type { DoorCost } from './sound';
 import { createLore, rollBlessing, rollDrop, stockLevel } from './stock';
 import { trapKinds } from './traps';
 import type { Trap, TrapKind } from './traps';
-import type { Actor, Command, GameEvent, GameOptions, GameState, Step } from './types';
+import type { Actor, Command, GameEvent, GameOptions, GameState, HungerStage, Step } from './types';
 
 const normalSpeed = 100;
 /** Game time a normal action takes for an actor of normal speed. */
@@ -44,6 +44,8 @@ const creatureLoad = 3;
 const takeReach = 5;
 /** What a thing that is no weapon does to whoever it is thrown at, at the least and the most. */
 const thrownKnock = [1, 2] as const;
+/** How far from its reader a page of mapping shows the level, in tiles, unless it is blessed. */
+const mappingReach = 10;
 /** Digging takes this many times as long as a step. */
 const digActions = 3;
 /** The player steps over a trap they know of, without setting it off, one time in this many (NetHack's figure). */
@@ -59,6 +61,60 @@ const kickChance = 0.3;
 const disarmChance = 0.4;
 /** A trap that is fumbled goes off one time in this many. */
 const fumbleOdds = 3;
+
+/**
+ * Hunger, in NetHack's figures: what the player starts with, and the levels
+ * below which they are hungry, weak, and fainting, and above which satiated.
+ * A meal is broken off at `full`, and eating on past `choke` chokes.
+ */
+const hunger = { start: 900, satiated: 1000, hungry: 150, weak: 50, full: 1500, choke: 2000 } as const;
+/** One who chokes brings it all up and lives one time in this many (NetHack's figure). */
+const chokeOdds = 20;
+/** What bringing a meal up costs in nutrition. */
+const vomitCost = 1000;
+/** A creature that leaves remains at all leaves them one death in this many: fewer for the small (NetHack's figures, about). */
+const remainsOdds = { usual: 2, small: 3 } as const;
+/** Remains this many turns old have plainly gone bad, and are called faded: it is the age past which they are always tainted. */
+const fadeTurns = 175;
+/** Remains are gone after this many turns (NetHack's figure, about). */
+const rotAwayTurns = 250;
+/** What remains that have gone off do to whoever eats them, and what tainted ones do, at the least and the most. */
+const sickDamage = { off: [1, 8], tainted: [6, 15] } as const;
+/** How long the remains of something quick quicken whoever eats them, in game time. */
+const quickenTime = 2000;
+
+/** What a level of nutrition means for the player. */
+export const hungerStage = (nutrition: number): HungerStage => {
+  if (nutrition > hunger.satiated) return 'satiated';
+  if (nutrition >= hunger.hungry) return 'fed';
+  if (nutrition >= hunger.weak) return 'hungry';
+  return nutrition >= 0 ? 'weak' : 'fainting';
+};
+
+// The player's attributes as they count just now: the weak with hunger are less strong.
+const attributesNow = (state: GameState) => {
+  const { attributes } = state.growth;
+  const stage = hungerStage(state.nutrition);
+  return stage === 'weak' || stage === 'fainting' ? { ...attributes, strength: attributes.strength - 1 } : attributes;
+};
+
+/**
+ * Something that takes the player more than one turn. Each turn of it, the
+ * rest of the level has its turn too, and it is broken off if a creature
+ * comes into view or strikes at the player. What was done stays done, so
+ * doing the same again takes up where it was left.
+ */
+type Task = {
+  what: 'eat' | 'dig';
+  /** How many turns are left of it. */
+  turns: number;
+  /** One turn's work. It may say the task can go no further, and why. */
+  turn: () => 'full' | undefined;
+  /** What the last turn's work brings about. */
+  finish: () => void;
+  /** What is to be done about a task broken off, if anything. */
+  stop?: () => void;
+};
 
 const has = (state: GameState, trait: GameState['growth']['traits'][number]) => state.growth.traits.includes(trait);
 
@@ -108,7 +164,8 @@ export const fighting = (state: GameState, actor: Actor) => {
     });
     return { damage: [low, high] as const, accuracy: kind?.accuracy ?? 0, evasion: (kind?.evasion ?? 0) + turned };
   }
-  const { attributes, skills, level } = state.growth;
+  const { skills, level } = state.growth;
+  const attributes = attributesNow(state);
   const weapon = equippedItem(state, 'weapon');
   const armour = equippedItem(state, 'armour');
   const weaponKind = weapon == null ? undefined : itemKinds[weapon.kind];
@@ -319,12 +376,24 @@ const catchUp = (state: GameState, elapsed: number) => {
   });
 };
 
+// Remains old enough to be bad beyond doubt are marked as looking it.
+const fade = (items: readonly Item[], now: number) => {
+  items.forEach((item) => {
+    if (item.kind === 'remains' && now - (item.died ?? now) >= fadeTurns * actionTime) item.faded = true;
+  });
+};
+
+// Whether remains have lain so long that nothing is left of them.
+const rottedAway = (item: Item, now: number) =>
+  item.kind === 'remains' && now - (item.died ?? now) > rotAwayTurns * actionTime;
+
 // Moves the player to another level. The one they leave is kept as it is,
 // creatures and all, and nothing on it moves until they come back. A level
 // they have been to before is brought back; one they haven't is made. One
 // who `fell` there lands wherever they land, not on the stairs.
 const changeLevel = (state: GameState, depth: number, from: 'above' | 'below', fell = false) => {
   const player = getPlayer(state);
+  state.digging = undefined;
   state.floors[state.depth] = {
     level: state.level,
     actors: state.actors.filter((actor) => actor !== player),
@@ -342,7 +411,9 @@ const changeLevel = (state: GameState, depth: number, from: 'above' | 'below', f
       actor.readyAt = Math.max(actor.readyAt, player.readyAt);
     });
     state.actors = [player, ...kept.actors];
-    state.items = kept.items;
+    // What was left to rot here has rotted.
+    state.items = kept.items.filter((item) => !rottedAway(item, player.readyAt));
+    fade(state.items, player.readyAt);
     state.refilledHere = kept.refilled;
   } else {
     const made = generateLevel(state.seed, depth);
@@ -473,6 +544,7 @@ export const createGame = (options: GameOptions): GameState => {
     },
     lore: createLore(seed),
     effects: { quickUntil: 0, slowUntil: 0 },
+    nutrition: hunger.start,
     floors: {},
     fallen: {},
     playerId: player.id,
@@ -520,12 +592,12 @@ const makeQuietNoise = (state: GameState, player: Actor, reach: number, events: 
 };
 
 // What a creature leaves where it dies: everything it had picked up, what it
-// was guarding, and now and then a thing of its own.
+// was guarding, now and then a thing of its own, and often enough its remains.
 const leave = (state: GameState, creature: Actor, events: GameEvent[]) => {
   const kind = creatureKind(creature.kind);
   const left: Item[] = [...(creature.carrying ?? [])];
-  const make = (thing: Pick<Item, 'kind' | 'tier' | 'blessing'>) => {
-    left.push({ id: state.nextItemId, kind: thing.kind, tier: thing.tier, blessing: thing.blessing, x: creature.x, y: creature.y });
+  const make = (thing: Pick<Item, 'kind' | 'tier' | 'blessing'>, more: Pick<Item, 'of' | 'died'> = {}) => {
+    left.push({ id: state.nextItemId, kind: thing.kind, tier: thing.tier, blessing: thing.blessing, x: creature.x, y: creature.y, ...more });
     state.nextItemId += 1;
   };
   if (creature.kind === 'atrament') make({ kind: 'glyph', tier: 0, blessing: 'uncursed' });
@@ -534,6 +606,11 @@ const leave = (state: GameState, creature: Actor, events: GameEvent[]) => {
   if (placed && randomInt(state.streams.play, 0, dropOdds) === 0) {
     const drop = rollDrop(state.streams.play, state.depth, roles[state.character.role].favours, kind.small === true);
     if (drop != null) make(drop);
+  }
+  // Its remains, if it is a thing that leaves any. Whatever shape it died in, they are its own.
+  const remains = kind?.remains;
+  if (placed && remains != null && randomInt(state.streams.play, 0, kind?.small === true ? remainsOdds.small : remainsOdds.usual) === 0) {
+    make({ kind: 'remains', tier: 0, blessing: 'uncursed' }, { of: creature.kind, died: state.time });
   }
   left.forEach((item) => {
     item.x = creature.x;
@@ -715,6 +792,25 @@ const consume = (state: GameState, item: CarriedItem) => {
   state.inventory = state.inventory.filter((other) => other !== item);
 };
 
+/** The commands that can be given a thing lying where the player stands, as well as one they carry. */
+const fromFloor: ReadonlySet<Command['type']> = new Set(['drink', 'read', 'wield', 'wear']);
+
+// Takes a thing from the floor into the pack, under the letter of its like or
+// the first free one. Nothing, and nothing done, if no letter is free.
+const take = (state: GameState, player: Actor, item: Item, events: GameEvent[]): CarriedItem | undefined => {
+  const letter = letterFor(state.inventory, item);
+  if (letter == null) return undefined;
+  const held: CarriedItem = { ...item, letter };
+  state.items = state.items.filter((other) => other !== item);
+  state.inventory.push(held);
+  events.push({ type: 'pickedUp', item, letter, x: player.x, y: player.y });
+  if (itemKinds[item.kind].class === 'glyph') {
+    rouseLevel(state, false);
+    events.push({ type: 'glyphTaken' });
+  }
+  return held;
+};
+
 // Drinking an ink. A type is learned when what it did was plain to see.
 const drink = (state: GameState, player: Actor, item: CarriedItem, events: GameEvent[]) => {
   const kind = itemKinds[item.kind];
@@ -753,10 +849,15 @@ const read = (state: GameState, player: Actor, item: CarriedItem, events: GameEv
   let plain = true;
   consume(state, item);
   if (kind.effect === 'mapping') {
-    // The whole level, laid out. A cursed one takes away what was known instead.
-    const cursed = item.blessing === 'cursed';
-    state.level.seen = state.level.seen.map((_, index) => !cursed || state.level.visible[index] === true);
-    amount = cursed ? -1 : 1;
+    // What lies within a little way of the reader, laid out; the whole level,
+    // from a blessed one. A cursed one takes away what was known instead.
+    const { width, seen, visible } = state.level;
+    amount = favour[item.blessing] + 1 || -1;
+    const near = (index: number) => (index % width - player.x) ** 2 + (Math.floor(index / width) - player.y) ** 2 <= mappingReach ** 2;
+    state.level.seen = seen.map((known, index) => {
+      if (amount < 0) return visible[index] === true;
+      return known || amount > 1 || near(index);
+    });
     events.push({ type: 'used', item, effect: kind.effect, amount });
     events.push({ type: 'levelRevealed' });
   } else if (kind.effect === 'passage') {
@@ -839,7 +940,7 @@ const burst = (state: GameState, player: Actor, item: Item, x: number, y: number
 const hurl = (state: GameState, player: Actor, item: CarriedItem, dx: Step, dy: Step, events: GameEvent[]) => {
   const kind = itemKinds[item.kind];
   const rng = state.streams.play;
-  const range = throwRange(item.kind, state.growth.attributes.strength);
+  const range = throwRange(item.kind, attributesNow(state).strength);
   let { x, y } = player;
   let struck: Actor | undefined;
   for (let flown = 0; flown < range && struck == null; flown += 1) {
@@ -890,10 +991,88 @@ const hurl = (state: GameState, player: Actor, item: CarriedItem, dx: Step, dy: 
   if (kind.class === 'glyph') refreshSight(state);
 };
 
+// The player dies of something that is nobody's blow.
+const perish = (state: GameState, player: Actor, cause: string, events: GameEvent[]) => {
+  events.push({ type: 'died', actorId: player.id, kind: player.kind, x: player.x, y: player.y });
+  state.over = { outcome: 'died', killedBy: cause };
+};
+
+// A meal: a thing carried, or one lying where the player stands, which is
+// eaten where it lies. It feeds a little with each turn, and does whatever
+// else it does when the last of it is gone. One left unfinished is kept,
+// partly eaten, to be gone back to. Remains that have lain too long are
+// found out at the first mouthful.
+const eat = (state: GameState, player: Actor, id: number, events: GameEvent[]): number | Task => {
+  const held = carried(state, id);
+  const item = held ?? state.items.find((other) => other.id === id && other.x === player.x && other.y === player.y);
+  const meal = item == null ? undefined : mealOf(item);
+  if (item == null || meal == null) {
+    events.push({ type: 'refused', reason: item == null ? 'notCarried' : 'wrongKind' });
+    return 0;
+  }
+  const remove = () => {
+    if (held != null) consume(state, held);
+    else state.items = state.items.filter((other) => other !== item);
+  };
+  const started = item.eaten ?? 0;
+  events.push({ type: 'eating', item, resumed: started > 0 });
+
+  if (started === 0 && item.kind === 'remains') {
+    // NetHack's sum: the age in turns over ten to thirty, at random; past three it has gone off, and past five it is tainted.
+    const age = (state.time - (item.died ?? state.time)) / actionTime;
+    const rotted = Math.floor(age / (10 + randomInt(state.streams.play, 0, 20)));
+    const tainted = rotted > 5;
+    if (rotted > 3) {
+      const [least, most] = tainted ? sickDamage.tainted : sickDamage.off;
+      const damage = randomInt(state.streams.play, least, most + 1);
+      if (tainted) remove();
+      events.push({ type: 'sickened', item, x: player.x, y: player.y, tainted, damage });
+      hurt(state, undefined, player, damage, events, 'taintedRemains');
+      if (tainted || state.over != null) return 1;
+    }
+  }
+
+  let eaten = started;
+  return {
+    what: 'eat',
+    turns: meal.turns - started,
+    turn: () => {
+      const before = state.nutrition;
+      eaten += 1;
+      item.eaten = eaten;
+      state.nutrition += Math.floor((meal.nutrition * eaten) / meal.turns) - Math.floor((meal.nutrition * (eaten - 1)) / meal.turns);
+      if (state.nutrition >= hunger.choke) {
+        const survived = randomInt(state.streams.play, 0, chokeOdds) === 0;
+        events.push({ type: 'choked', item, survived });
+        if (survived) state.nutrition -= vomitCost;
+        else perish(state, player, 'choking', events);
+        return 'full';
+      }
+      return before < hunger.full && state.nutrition >= hunger.full ? 'full' : undefined;
+    },
+    finish: () => {
+      remove();
+      const effect = item.kind === 'remains' ? creatureKind(item.of ?? '')?.remains?.effect : undefined;
+      events.push({ type: 'ate', item, x: player.x, y: player.y, ...(effect == null ? {} : { effect }) });
+      if (effect === 'quicken') {
+        state.effects.quickUntil = Math.max(state.effects.quickUntil, player.readyAt) + quickenTime;
+      } else if (effect === 'strength' && state.growth.attributes.strength < attributeRange.most) {
+        state.growth.attributes.strength += 1;
+      }
+    },
+    // What is left of it no longer goes with the whole ones it was carried among.
+    stop: () => {
+      if (held == null || !state.inventory.some((other) => other !== held && other.letter === held.letter)) return;
+      held.letter = letterFor(state.inventory, held) ?? held.letter;
+    },
+  };
+};
+
 // What the player's command does. Returns how many actions' worth of time it
 // took: walking into a wall, or asking for what can't be done, takes none,
-// and neither does choosing how to grow.
-const act = (state: GameState, player: Actor, command: Command, events: GameEvent[]): number => {
+// and neither does choosing how to grow. What takes more than one turn, and
+// can be broken off part way, comes back as a task.
+const act = (state: GameState, player: Actor, command: Command, events: GameEvent[]): number | Task => {
   if (command.type === 'wait') {
     events.push({ type: 'waited', actorId: player.id });
     return 1;
@@ -951,21 +1130,16 @@ const act = (state: GameState, player: Actor, command: Command, events: GameEven
 
   if (command.type === 'pickUp') {
     const here = state.items.filter((item) => item.x === player.x && item.y === player.y);
-    const item = here[here.length - 1];
-    // A thing like one already carried goes under that one's letter.
-    const letter = item == null ? undefined : letterFor(state.inventory, item);
-    if (item == null || letter == null) {
-      events.push({ type: 'refused', reason: item == null ? 'nothingHere' : 'handsFull' });
+    const { items } = command;
+    const wanted = items == null ? here.slice(-1) : here.filter((item) => items.includes(item.id));
+    if (wanted.length === 0) {
+      events.push({ type: 'refused', reason: 'nothingHere' });
       return 0;
     }
-    state.items = state.items.filter((other) => other !== item);
-    state.inventory.push({ ...item, letter });
-    events.push({ type: 'pickedUp', item, letter, x: player.x, y: player.y });
-    if (itemKinds[item.kind].class === 'glyph') {
-      rouseLevel(state, false);
-      events.push({ type: 'glyphTaken' });
-    }
-    return 1;
+    // However many are taken, it is one action, and it stops when the pack is full.
+    const taken = wanted.findIndex((item) => take(state, player, item, events) == null);
+    if (taken !== -1) events.push({ type: 'refused', reason: 'handsFull' });
+    return taken === 0 ? 0 : 1;
   }
 
   if (command.type === 'search') {
@@ -1005,7 +1179,7 @@ const act = (state: GameState, player: Actor, command: Command, events: GameEven
         events.push({ type: 'refused', reason: 'noDoor' });
         return 0;
       }
-      const chance = kickChance + (state.growth.attributes.strength - 10) * 0.03;
+      const chance = kickChance + (attributesNow(state).strength - 10) * 0.03;
       const broke = nextRandom(state.streams.play) < Math.min(0.8, Math.max(0.1, chance));
       events.push({ type: 'kicked', x, y, broke });
       makeNoise(state, x, y, loudness.fight, events);
@@ -1096,17 +1270,41 @@ const act = (state: GameState, player: Actor, command: Command, events: GameEven
       return 0;
     }
     makeNoise(state, player.x, player.y, loudness.dig, events);
-    if (isSolid(terrain) && isFixed(state.level, x, y)) {
-      events.push({ type: 'resisted', x, y });
-      return digActions;
-    }
-    // A wall is broken through, and so is a door, leaving its frame.
-    alter(state, x, y, isShut(terrain) ? 'doorway' : 'floor', events);
-    return digActions;
+    // Work begun here and broken off is taken up again; begun anywhere else, it is lost.
+    let done = state.digging?.x === x && state.digging.y === y ? state.digging.done : 0;
+    return {
+      what: 'dig',
+      turns: digActions - done,
+      turn: () => {
+        done += 1;
+        state.digging = { x, y, done };
+        return undefined;
+      },
+      finish: () => {
+        state.digging = undefined;
+        // A wall is broken through, and so is a door, leaving its frame.
+        if (isSolid(terrain) && isFixed(state.level, x, y)) events.push({ type: 'resisted', x, y });
+        else alter(state, x, y, isShut(terrain) ? 'doorway' : 'floor', events);
+      },
+    };
   }
 
+  if (command.type === 'eat') return eat(state, player, command.item, events);
+
   // What is left acts on something the player carries.
-  const item = carried(state, command.item);
+  // A thing lying where the player stands can be drunk, read, wielded, or worn
+  // from there: it is picked up and used in the one action.
+  let item = carried(state, command.item);
+  if (item == null && fromFloor.has(command.type)) {
+    const lying = state.items.find((other) => other.id === command.item && other.x === player.x && other.y === player.y);
+    if (lying != null) {
+      item = take(state, player, lying, events);
+      if (item == null) {
+        events.push({ type: 'refused', reason: 'handsFull' });
+        return 0;
+      }
+    }
+  }
   if (item == null) {
     events.push({ type: 'refused', reason: 'notCarried' });
     return 0;
@@ -1185,7 +1383,7 @@ const wayFor = (creature: Actor): DoorCost => {
 };
 
 /** The commands that handle a thing, which makes a little noise. */
-const handling: ReadonlySet<Command['type']> = new Set(['pickUp', 'drop', 'drink', 'read', 'wield', 'wear', 'takeOff']);
+const handling: ReadonlySet<Command['type']> = new Set(['pickUp', 'drop', 'drink', 'read', 'wield', 'wear', 'takeOff', 'eat']);
 
 // Takes a step along the shortest way round to a place, if the creature is
 // more than `stop` steps from it and no more than `reach`. Says whether it
@@ -1376,25 +1574,95 @@ const mendingTime = (state: GameState) => {
   return has(state, 'slowMending') ? mendTime * 2 : mendTime;
 };
 
+// The creatures the player can see.
+const inView = (state: GameState, player: Actor) =>
+  state.actors.filter((actor) => actor !== player && isVisible(state.level, actor.x, actor.y));
+
+// Carries a task out a turn at a time, everyone else taking their turns
+// between, until it is done or something breaks in on it: a creature that
+// was not in view when it began, or anything striking at the player, whether
+// or not it was in view.
+const work = (state: GameState, player: Actor, task: Task, events: GameEvent[]) => {
+  const watched = new Set(inView(state, player).map((actor) => actor.id));
+  for (let left = task.turns; left > 0; left -= 1) {
+    const mark = events.length;
+    player.readyAt += timeFor(state, player);
+    state.time = player.readyAt;
+    const halted = task.turn();
+    if (state.over != null) return;
+    if (left === 1) task.finish();
+    runOthers(state, player, events);
+    if (state.over != null || left === 1) return;
+    const struck = events.slice(mark).some((event) => event.type === 'attacked' && event.defenderId === player.id);
+    const newcomer = inView(state, player).some((actor) => !watched.has(actor.id));
+    const by = halted ?? (struck ? 'attacked' : undefined) ?? (newcomer ? 'seen' : undefined);
+    if (by != null) {
+      task.stop?.();
+      events.push({ type: 'interrupted', what: task.what, by });
+      return;
+    }
+  }
+};
+
+// Hunger goes on with the turns: the player is told when how fed they are
+// changes, passes out now and then once there is nothing left in them, and
+// starves if that goes on. The sums are NetHack's.
+const starve = (state: GameState, player: Actor, turns: number, from: HungerStage, events: GameEvent[]) => {
+  state.nutrition -= turns;
+  const stage = hungerStage(state.nutrition);
+  if (stage !== from) events.push({ type: 'hunger', stage, from });
+  if (state.nutrition >= 0) return;
+  if (state.nutrition < -(200 + 20 * state.growth.attributes.constitution)) {
+    perish(state, player, 'starvation', events);
+    return;
+  }
+  const depth = Math.floor(-state.nutrition / 10);
+  if (turns === 0 || randomInt(state.streams.play, 0, 20 + depth) < 19) return;
+  const out = 10 + depth;
+  events.push({ type: 'fainted', turns: out });
+  player.readyAt += actionTime * out;
+  runOthers(state, player, events);
+  state.time = player.readyAt;
+  state.nutrition -= out;
+};
+
+// Remains that have lain long look it, and those that have lain too long are gone, wherever they are.
+const rot = (state: GameState, player: Actor, events: GameEvent[]) => {
+  fade(state.items, state.time);
+  fade(state.inventory, state.time);
+  const gone = (item: Item) => rottedAway(item, state.time);
+  if (!state.items.some(gone) && !state.inventory.some(gone)) return;
+  state.items.filter(gone).forEach((item) => events.push({ type: 'rotted', item, x: item.x, y: item.y, carried: false }));
+  state.inventory.filter(gone).forEach((item) => events.push({ type: 'rotted', item, x: player.x, y: player.y, carried: true }));
+  state.items = state.items.filter((item) => !gone(item));
+  state.inventory = state.inventory.filter((item) => !gone(item));
+};
+
 /**
  * Carries out one command for the player, changing `state` in place, then
  * lets everyone else act until it is the player's turn again. Returns what
- * happened, in order. Once the run is over, nothing happens.
+ * happened, in order. Once the run is over, nothing happens. A command that
+ * takes several turns is carried right through, unless something breaks in.
  */
 export const step = (state: GameState, command: Command): GameEvent[] => {
   const events: GameEvent[] = [];
   if (state.over != null) return events;
   const player = getPlayer(state);
+  const before = player.readyAt;
+  const fed = hungerStage(state.nutrition);
   const actions = act(state, player, command, events);
   if (actions === 0 || state.over != null) return events;
   if (handling.has(command.type)) makeQuietNoise(state, player, loudness.handle, events);
 
-  const before = player.readyAt;
-  player.readyAt += timeFor(state, player) * actions;
-  runOthers(state, player, events);
+  if (typeof actions === 'number') {
+    player.readyAt += timeFor(state, player) * actions;
+    runOthers(state, player, events);
+  } else {
+    work(state, player, actions, events);
+  }
   state.time = player.readyAt;
+  const since = (span: number) => Math.floor(player.readyAt / span) - Math.floor(before / span);
   if (state.over == null) {
-    const since = (span: number) => Math.floor(player.readyAt / span) - Math.floor(before / span);
     const mended = since(creatureMendTime);
     if (mended > 0) {
       state.actors.forEach((actor) => {
@@ -1402,6 +1670,8 @@ export const step = (state: GameState, command: Command): GameEvent[] => {
       });
     }
     spawnOver(state, player, since(actionTime));
+    rot(state, player, events);
+    starve(state, player, since(actionTime), fed, events);
   }
   const every = mendingTime(state);
   if (state.over == null && every != null) {

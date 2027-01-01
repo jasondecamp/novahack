@@ -1,15 +1,15 @@
 // @vitest-environment node
 import { createGame, getPlayer } from '../engine';
 import { addCreature, giveItem, placeItem, testRoom, withLevel } from '../test/withLevel';
-import { inspectCarried, inspectTile, seenHere } from './inspect';
+import { inspectThing, inspectTile, seenHere } from './inspect';
 
 const inRoom = (x = 1, y = 1) => withLevel(createGame({ seed: 1 }), testRoom, x, y);
 
-describe('inspectCarried', () => {
+describe('inspectThing', () => {
   it('tells what equipment is and does, tier counted in, and whether it is in use', () => {
     const state = inRoom();
     const ruler = giveItem(state, 'shortSword', { tier: 2 });
-    expect(inspectCarried(state, ruler)).toEqual({
+    expect(inspectThing(state, ruler)).toEqual({
       title: 'Rare short sword',
       lines: [
         'A plain, serviceable blade.',
@@ -18,10 +18,10 @@ describe('inspectCarried', () => {
       ],
     });
     state.equipped.weapon = ruler.id;
-    expect(inspectCarried(state, ruler).lines).toContain('You have it in hand.');
+    expect(inspectThing(state, ruler).lines).toContain('You have it in hand.');
 
     const jacket = giveItem(state, 'paddedJacket', { tier: -4 });
-    expect(inspectCarried(state, jacket).lines).toContain(
+    expect(inspectThing(state, jacket).lines).toContain(
       'Armour of disintegrating quality. It turns aside about 0 blows in a hundred.',
     );
   });
@@ -29,13 +29,13 @@ describe('inspectCarried', () => {
   it('says what an ink or a page does only once it is known', () => {
     const state = inRoom();
     const ink = giveItem(state, 'inkOfMending', { blessing: 'cursed' });
-    const unknown = inspectCarried(state, ink);
+    const unknown = inspectThing(state, ink);
     expect(unknown.title).toBe(`Vial of ${state.lore.looks.inkOfMending} ink`);
     expect(unknown.lines.join(' ')).not.toContain('wounds');
     expect(unknown.lines.join(' ')).not.toContain('It is cursed');
 
     state.lore.known.inkOfMending = true;
-    expect(inspectCarried(state, ink)).toMatchObject({
+    expect(inspectThing(state, ink)).toMatchObject({
       title: 'Ink of mending',
       lines: ['It closes wounds as it is drunk.', 'You cannot tell whether it is blessed or cursed.'],
     });
@@ -43,7 +43,7 @@ describe('inspectCarried', () => {
 
   it('explains how the pickaxe is used', () => {
     const state = inRoom();
-    expect(inspectCarried(state, giveItem(state, 'pickaxe')).lines[0]).toContain('hold Shift and a direction');
+    expect(inspectThing(state, giveItem(state, 'pickaxe')).lines[0]).toContain('hold Shift and a direction');
   });
 });
 

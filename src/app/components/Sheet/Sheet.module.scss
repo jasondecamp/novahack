@@ -32,6 +32,67 @@
   display: flex;
   flex-direction: column;
   gap: tokens.$space-xs;
+  margin: 0;
+}
+
+.where {
+  display: flex;
+  flex-wrap: wrap;
+  gap: tokens.$space-xs tokens.$space-m;
+  margin: 0;
+}
+
+.pair {
+  display: flex;
+  gap: tokens.$space-s;
+
+  dt {
+    color: tokens.$color-ink-muted;
+  }
+
+  dd {
+    margin: 0;
+  }
+}
+
+// A state draws the eye for a moment when it comes on: its letters light up and glow.
+.state {
+  // What it lights up in: purple, unless it is to the player's good or their harm.
+  --pulse: #{tokens.$color-highlight};
+
+  animation-name: pulse;
+  animation-duration: 0.6s;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: 3;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation-name: none;
+  }
+}
+
+.warning {
+  color: tokens.$color-warning;
+  font-weight: 700;
+}
+
+.danger {
+  color: tokens.$color-danger;
+  font-weight: 700;
+}
+
+.good {
+  --pulse: #{tokens.$color-good};
+}
+
+.bad {
+  --pulse: #{tokens.$color-danger};
+}
+
+@keyframes pulse {
+  50% {
+    color: var(--pulse);
+    text-shadow: 0 0 tokens.$space-xs var(--pulse), 0 0 tokens.$space-s var(--pulse);
+  }
 }
 
 .meter {

@@ -7,16 +7,21 @@ import { createTextView } from '../../../render/text/createTextView';
 import type { View } from '../../../render/view';
 import type { DisplaySettings } from '../../display';
 import { useGameSnapshot, useGameStore } from '../../GameContext';
-import type { CarriedEntry } from '../../gameStore';
-import { inspectTile } from '../../inspect';
+import { inspectThing, inspectTile } from '../../inspect';
 import type { Inspection } from '../../inspect';
-import { verbApplies, verbNothing, verbQuestion } from '../../itemVerbs';
+import { floorVerbs, verbApplies, verbNothing, verbQuestion } from '../../itemVerbs';
 import type { Pending } from '../../itemVerbs';
-import { commandFor, commandIdForKey, directionOf, isAimed, isItemVerb, keyOf } from '../../keyMap';
-import type { ItemVerb, KeyMap } from '../../keyMap';
+import {
+  commandFor, commandIdForKey, commandLabel, directionOf, isAimed, isItemVerb, itemVerbs, keyLabel, keyOf,
+} from '../../keyMap';
+import type { CommandId, ItemVerb, KeyMap } from '../../keyMap';
+import { entryFor, floorGroup, nothingKey, packGroups, pileGroups, verbGroups } from '../../menus';
+import type { MenuEntry, MenuGroup } from '../../menus';
 import { roles } from '../../../engine';
 import type { RoleId } from '../../../engine';
 import { ringColours, roleColours } from '../../palette';
+import { Menu } from '../Menu/Menu';
+import type { MenuHint } from '../Menu/Menu';
 import styles from './MapView.module.scss';
 
 type MapViewProps = {
@@ -25,10 +30,26 @@ type MapViewProps = {
   /** What the map is waiting to be told, if a command is part way through. */
   pending: Pending | null;
   onPending: (pending: Pending | null) => void;
-  /** Carries out a verb on a thing, once the player has said which. */
-  onVerb: (verb: ItemVerb, item: CarriedEntry) => void;
+  /** Carries out a verb on a thing, carried or lying where the player stands, once they have said which. */
+  onVerb: (verb: ItemVerb, item: { id: number }) => void;
   onInspect: (inspection: Inspection) => void;
 };
+
+/** A menu over the map, and what its keys do. */
+type MenuModel = {
+  title: string;
+  lines?: readonly string[];
+  groups: readonly MenuGroup[];
+  hints: readonly MenuHint[];
+  onEntry: (entry: MenuEntry) => void;
+  /** What Escape does: gives the question up, or goes back a step. */
+  leave: () => void;
+  /** A key that chose no entry. `id` is the command it is bound to, if any. */
+  onKey?: (key: string, id: CommandId | undefined) => void;
+};
+
+/** How much of a menu's height a press of Page Up or Page Down moves it by. */
+const pageShare = 0.8;
 
 const css3dOptions = (display: DisplaySettings, role: RoleId): Css3dOptions => ({
   ...roleColours[roles[role].name][display.ground],
@@ -52,15 +73,17 @@ const visionMatrices = {
  *
  * Some commands take more than one key: a verb then a thing's letter, a tool
  * then a direction, a look then wherever the cursor is taken. While one is
- * part way through, the next key belongs to it, whatever it is bound to.
+ * part way through, the next key belongs to it, whatever it is bound to. A
+ * question with a list of answers is put as a menu laid over the map.
  */
 export const MapView = ({ keyMap, display, pending, onPending, onVerb, onInspect }: MapViewProps) => {
   const store = useGameStore();
-  const { inventory, character } = useGameSnapshot();
+  const { inventory, floor, character, ending, alert } = useGameSnapshot();
   const { role } = character;
   const container = useRef<HTMLDivElement>(null);
   const view = useRef<View | null>(null);
   const css3d = useRef<Css3dView | null>(null);
+  const menuBox = useRef<HTMLDivElement>(null);
   const options = useRef(css3dOptions(display, role));
   const { renderer } = display;
 
@@ -99,12 +122,129 @@ export const MapView = ({ keyMap, display, pending, onPending, onVerb, onInspect
     if (pending != null) container.current?.focus();
   }, [pending]);
 
-  const choices = pending?.type === 'item' ? inventory.filter((item) => verbApplies(pending.verb, item)) : [];
-
   const lookAt = (x: number, y: number) => {
     onPending({ type: 'look', x, y });
     onInspect(inspectTile(store.getState(), x, y));
   };
+
+  const close = () => onPending(null);
+
+  // The menu for what is pending, if it is a question with a list of answers.
+  const menuFor = (waiting: Pending): MenuModel | undefined => {
+    if (waiting.type === 'item') {
+      const { verb, all } = waiting;
+      const groups = verbGroups(verb, inventory, floor, all);
+      const suited = verbGroups(verb, inventory, floor).flatMap((group) => group.entries).length;
+      const everything = verbGroups(verb, inventory, floor, true).flatMap((group) => group.entries).length;
+      const widen = () => onPending({ type: 'item', verb, all: !all });
+      return {
+        title: verbQuestion[verb],
+        groups,
+        hints: [
+          { keys: groups.some((group) => group.entries.some((entry) => entry.from === 'floor')) ? 'letter or number' : 'letter', does: 'choose' },
+          ...(everything > suited ? [{ keys: '*', does: all ? 'only what suits' : 'everything carried', act: widen }] : []),
+          { keys: 'Esc', does: 'cancel', act: close },
+        ],
+        onEntry: (entry) => {
+          close();
+          // To wield nothing is to put away what is in hand.
+          onVerb(entry.key === nothingKey ? 'takeOff' : verb, entry);
+        },
+        leave: close,
+        onKey: (key) => {
+          if (key === '*' && everything > suited) widen();
+        },
+      };
+    }
+    if (waiting.type === 'pile') {
+      const { ticked } = waiting;
+      const tick = (next: readonly number[]) => onPending({ type: 'pile', ticked: next });
+      const tickAll = () => tick(floor.map((entry) => entry.id));
+      const tickNone = () => tick([]);
+      const takeTicked = () => {
+        close();
+        const items = floor.filter((entry) => ticked.includes(entry.id)).flatMap((entry) => entry.ids);
+        if (items.length > 0) store.dispatch({ type: 'pickUp', items });
+      };
+      return {
+        title: 'Pick up what?',
+        groups: pileGroups(floor, ticked),
+        hints: [
+          { keys: 'letter', does: 'tick' },
+          { keys: ',', does: 'all', act: tickAll },
+          { keys: '-', does: 'none', act: tickNone },
+          { keys: 'Enter', does: 'take', act: takeTicked },
+          { keys: 'Esc', does: 'cancel', act: close },
+        ],
+        onEntry: (entry) => tick(ticked.includes(entry.id) ? ticked.filter((id) => id !== entry.id) : [...ticked, entry.id]),
+        leave: close,
+        onKey: (key) => {
+          if (key === ',') tickAll();
+          else if (key === '-') tickNone();
+          else if (key === 'Enter') takeTicked();
+        },
+      };
+    }
+    if (waiting.type === 'pack') {
+      const groups = [...packGroups(inventory), ...floorGroup(floor)];
+      return {
+        title: 'Carrying',
+        lines: inventory.length === 0 ? ['Nothing.'] : [],
+        groups,
+        hints: [
+          ...(groups.length > 0 ? [{ keys: floor.length > 0 ? 'letter or number' : 'letter', does: 'look closer' }] : []),
+          { keys: 'Esc', does: 'close', act: close },
+        ],
+        onEntry: (entry) => onPending({ type: 'thing', from: entry.from, id: entry.id }),
+        leave: close,
+      };
+    }
+    if (waiting.type === 'thing') {
+      const { from, id } = waiting;
+      const state = store.getState();
+      const item = (from === 'pack' ? state.inventory : state.items).find((thing) => thing.id === id);
+      const entry = (from === 'pack' ? inventory : floor).find((thing) => thing.id === id);
+      if (item == null || entry == null) return undefined;
+      const inspection = inspectThing(state, item);
+      // What can be done with it, each by the key the verb is bound to.
+      const verbs = ending != null
+        ? []
+        : itemVerbs.filter((verb) => verbApplies(verb, entry) && (from === 'pack' || floorVerbs.includes(verb)));
+      const perform = (verb: ItemVerb) => {
+        close();
+        onVerb(verb, entry);
+      };
+      const pickUp = () => {
+        close();
+        store.dispatch({ type: 'pickUp', items: floor.find((lying) => lying.id === id)?.ids });
+      };
+      const back = () => onPending({ type: 'pack' });
+      const keyFor = (command: CommandId) => {
+        const bound = keyMap[command][0];
+        return bound == null ? 'click' : keyLabel(bound);
+      };
+      return {
+        title: inspection.title,
+        lines: inspection.lines,
+        groups: [],
+        hints: [
+          ...verbs.map((verb) => ({ keys: keyFor(verb), does: commandLabel(verb).toLowerCase(), act: () => perform(verb) })),
+          ...(from === 'floor' && ending == null ? [{ keys: keyFor('pickUp'), does: 'pick up', act: pickUp }] : []),
+          { keys: 'Esc', does: 'back', act: back },
+        ],
+        onEntry: () => undefined,
+        leave: back,
+        onKey: (_key, command) => {
+          if (command == null || ending != null) return;
+          if (isItemVerb(command) && verbs.includes(command)) perform(command);
+          else if (command === 'pickUp' && from === 'floor') pickUp();
+        },
+      };
+    }
+    return undefined;
+  };
+
+  const menu = pending == null ? undefined : menuFor(pending);
 
   const handlePending = (event: KeyboardEvent, waiting: Pending) => {
     const key = keyOf(event);
@@ -113,10 +253,16 @@ export const MapView = ({ keyMap, display, pending, onPending, onVerb, onInspect
     const id = commandIdForKey(keyMap, key);
     const direction = id == null ? undefined : directionOf(id);
 
-    if (waiting.type === 'item') {
-      const item = choices.find((choice) => choice.letter === event.key);
-      onPending(null);
-      if (item != null) onVerb(waiting.verb, item);
+    if (waiting.type === 'item' || waiting.type === 'pile' || waiting.type === 'pack' || waiting.type === 'thing') {
+      // A menu is left only by Escape: a key that means nothing to it is let go by.
+      const entry = menu == null ? undefined : entryFor(menu.groups, event.key);
+      const box = menuBox.current;
+      if (menu == null) close();
+      else if (event.key === 'Escape') menu.leave();
+      else if (entry != null) menu.onEntry(entry);
+      else if (event.key === 'PageDown' && box != null) box.scrollTop += box.clientHeight * pageShare;
+      else if (event.key === 'PageUp' && box != null) box.scrollTop -= box.clientHeight * pageShare;
+      else menu.onKey?.(event.key, id);
     } else if (waiting.type === 'direction') {
       onPending(null);
       if (direction == null) return;
@@ -135,6 +281,13 @@ export const MapView = ({ keyMap, display, pending, onPending, onVerb, onInspect
   };
 
   const handleKeyDown = (event: KeyboardEvent) => {
+    // An alert that holds takes the next key, whatever it is, and only puts itself away.
+    if (alert?.hold === true) {
+      if (keyOf(event) == null) return;
+      event.preventDefault();
+      store.acknowledge();
+      return;
+    }
     if (pending != null) {
       handlePending(event, pending);
       return;
@@ -144,23 +297,26 @@ export const MapView = ({ keyMap, display, pending, onPending, onVerb, onInspect
     if (id == null) return;
     event.preventDefault();
     const command = commandFor(id);
-    if (command != null) store.dispatch(command);
+    if (id === 'pickUp') {
+      // One thing, or several alike, is taken at once. A pile of different things is chosen from.
+      if (floor.length > 1) onPending({ type: 'pile', ticked: [] });
+      else store.dispatch({ type: 'pickUp', items: floor[0]?.ids });
+    } else if (command != null) store.dispatch(command);
     else if (id === 'zoomIn') css3d.current?.zoomBy(1);
     else if (id === 'zoomOut') css3d.current?.zoomBy(-1);
     else if (isAimed(id)) onPending({ type: 'direction', use: id });
+    else if (id === 'inventory') onPending({ type: 'pack' });
     else if (id === 'look') {
       const player = store.getState().actors.find((actor) => actor.id === store.getState().playerId);
       if (player != null) lookAt(player.x, player.y);
     } else if (isItemVerb(id)) {
-      if (inventory.some((item) => verbApplies(id, item))) onPending({ type: 'item', verb: id });
+      if (verbGroups(id, inventory, floor).length > 0) onPending({ type: 'item', verb: id, all: false });
       else store.say(verbNothing[id]);
     }
   };
 
   let asking: string | undefined;
-  if (pending?.type === 'item') {
-    asking = `${verbQuestion[pending.verb]} ${choices.map((choice) => `${choice.letter} ${choice.name}`).join(', ')}. Escape to cancel.`;
-  } else if (pending?.type === 'direction') {
+  if (pending?.type === 'direction') {
     asking = 'Which way? Press a direction, or Escape to cancel.';
   } else if (pending?.type === 'look') {
     asking = 'Looking around. Move with the direction keys; any other key stops.';
@@ -186,6 +342,22 @@ export const MapView = ({ keyMap, display, pending, onPending, onVerb, onInspect
           onBlur={() => onPending(null)}
         />
         {asking != null && <p className={styles.asking} role='status'>{asking}</p>}
+        {alert != null && (
+          <p className={styles.alert} role='alert'>
+            {alert.text}
+            {alert.hold && <span className={styles.more}> Press any key.</span>}
+          </p>
+        )}
+        {menu != null && (
+          <Menu
+            ref={menuBox}
+            title={menu.title}
+            lines={menu.lines}
+            groups={menu.groups}
+            hints={menu.hints}
+            onEntry={menu.onEntry}
+          />
+        )}
         {renderer === '3d' && (
           <div className={styles.zoom}>
             <button type='button' aria-label='Zoom out' onClick={() => css3d.current?.zoomBy(-1)}>−</button>

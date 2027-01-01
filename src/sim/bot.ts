@@ -1,5 +1,5 @@
 import {
-  apparent, canStride, getPlayer, holdsGlyph, isSeen, isVisible, itemKinds, itemLetters, skillIds, terrainAt,
+  apparent, canStride, getPlayer, holdsGlyph, hungerStage, isSeen, isVisible, itemKinds, itemLetters, skillIds, terrainAt,
 } from '../engine';
 import type { CarriedItem, Command, GameState, ItemId, Step } from '../engine';
 
@@ -50,6 +50,9 @@ const firstStepTo = (state: GameState, wanted: (x: number, y: number) => boolean
   }
   return undefined;
 };
+
+/** How long after a death the bot still counts the remains as fresh, in game time. */
+const freshTime = 3000;
 
 /**
  * A scripted player. It knows only what a player would (what is in sight,
@@ -162,6 +165,19 @@ export const createBot = () => {
         return { type: slot === 'weapon' ? 'wield' : 'wear', item: best.id };
       }
     }
+
+    // It eats when it is hungry and not before, and only what was made to be eaten.
+    const stage = hungerStage(state.nutrition);
+    const food = stage === 'fed' || stage === 'satiated'
+      ? undefined
+      : state.inventory.find((item) => itemKinds[item.kind].class === 'food' && item.kind !== 'remains');
+    if (food != null) return { type: 'eat', item: food.id };
+    // With nothing better, it eats what it has just killed, where it fell: a
+    // player knows such remains are fresh, having seen the thing die.
+    const fresh = stage === 'fed' || stage === 'satiated' ? undefined : state.items.find((item) =>
+      item.kind === 'remains' && item.x === player.x && item.y === player.y &&
+      state.time - (item.died ?? 0) < freshTime);
+    if (fresh != null) return { type: 'eat', item: fresh.id };
 
     // Reading is how pages are learned. A known page of contents is always
     // worth reading; the rest of the known ones are kept.

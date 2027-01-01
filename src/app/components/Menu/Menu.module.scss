@@ -1,0 +1,92 @@
+@use '../../styles/tokens';
+
+.menu {
+  position: absolute;
+  top: tokens.$space-s;
+  left: tokens.$space-s;
+  display: flex;
+  flex-direction: column;
+  gap: tokens.$space-s;
+  min-width: tokens.$panel-width;
+  max-width: calc(100% - #{tokens.$space-m});
+  max-height: calc(100% - #{tokens.$space-m});
+  padding: tokens.$space-m;
+  overflow-y: auto;
+  border: 1px solid tokens.$color-ink;
+  border-radius: tokens.$radius;
+  background: tokens.$color-paper;
+  color: tokens.$color-ink;
+  font-family: tokens.$font-map;
+  font-size: tokens.$font-size-m;
+}
+
+.title {
+  margin: 0;
+  font-size: tokens.$font-size-m;
+  font-weight: 700;
+}
+
+.line {
+  max-width: 44ch;
+  margin: 0;
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: tokens.$space-xs;
+}
+
+.heading {
+  margin: 0;
+  color: tokens.$color-ink-muted;
+  font-size: tokens.$font-size-s;
+  font-weight: 400;
+}
+
+.entries,
+.hints {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.entries {
+  flex-direction: column;
+  gap: tokens.$space-xs;
+}
+
+.hints {
+  flex-wrap: wrap;
+  gap: tokens.$space-xs tokens.$space-m;
+  padding-top: tokens.$space-s;
+  border-top: 1px solid tokens.$color-rule;
+  font-size: tokens.$font-size-s;
+}
+
+.entry,
+.hint {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.entry {
+  display: flex;
+  gap: tokens.$space-s;
+  width: 100%;
+  cursor: pointer;
+}
+
+button.hint {
+  cursor: pointer;
+}
+
+.key {
+  color: tokens.$color-ink-muted;
+  white-space: pre;
+}

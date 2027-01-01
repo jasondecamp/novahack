@@ -19,7 +19,7 @@ const setup = () => {
 describe('KeyBindings', () => {
   it('lists every command with its keys', () => {
     setup();
-    expect(screen.getAllByRole('listitem')).toHaveLength(36);
+    expect(screen.getAllByRole('listitem')).toHaveLength(37);
     expect(screen.getByRole('button', { name: 'Remove Up arrow from Move north' })).toBeInTheDocument();
   });
 

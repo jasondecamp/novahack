@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { StrictMode } from 'react';
 import { createGame, getPlayer, loadGame, saveGame } from '../../../engine';
@@ -15,7 +15,13 @@ const playerPosition = () => {
   return { x: rows[y]?.indexOf('@') ?? -1, y };
 };
 
-const statusValue = (label: string) => screen.getByText(label).nextSibling?.textContent;
+const menu = () => screen.getByRole('dialog');
+const noMenu = () => expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+const statusValue = (label: string) => screen.getByText(label).nextElementSibling?.textContent;
+// What is in hand and worn is always in view; the rest of the pack is in its menu.
+const inUse = () => screen.getByRole('region', { name: 'In use' });
+const carried = (state: GameState) => state.inventory.map((item) => item.kind);
 const random = () => 0.5;
 
 // A game with nobody else in it, so nothing happens that a test didn't ask for.
@@ -62,11 +68,11 @@ describe('App', () => {
     render(<App game={quietGame()} random={random} />);
 
     await user.keyboard(moves.join(''));
-    expect(statusValue('Time')).toBe('0');
+    expect(statusValue('Turn')).toBe('0');
 
     await user.click(map());
     await user.keyboard(moves.join(''));
-    expect(statusValue('Time')).not.toBe('0');
+    expect(statusValue('Turn')).not.toBe('0');
   });
 
   it('follows a rebinding at once, and remembers it', async () => {
@@ -77,15 +83,15 @@ describe('App', () => {
 
     await user.click(map());
     await user.keyboard(moves.join(''));
-    expect(statusValue('Time')).toBe('0');
+    expect(statusValue('Turn')).toBe('0');
     await user.keyboard('lhjk');
-    expect(statusValue('Time')).not.toBe('0');
+    expect(statusValue('Turn')).not.toBe('0');
 
     unmount();
     render(<App game={quietGame()} random={random} />);
     await user.click(map());
     await user.keyboard('lhjk');
-    expect(statusValue('Time')).not.toBe('0');
+    expect(statusValue('Turn')).not.toBe('0');
   });
 
   it('says so when there are no stairs underfoot, or no way out', async () => {
@@ -112,10 +118,10 @@ describe('App', () => {
     expect(screen.getByRole('region', { name: 'The run is over' })).toHaveTextContent('Killed by a spectre on level 1');
     expect(statusValue('Health')).toBe('0 of 24');
 
-    const time = statusValue('Time');
+    const time = statusValue('Turn');
     await user.click(map());
     await user.keyboard('[Period]');
-    expect(statusValue('Time')).toBe(time);
+    expect(statusValue('Turn')).toBe(time);
 
     // The dead run is in the record, and a new one starts with a new character.
     expect(screen.getByRole('region', { name: 'Past runs' })).toHaveTextContent('Killed by a spectre on level 1');
@@ -131,7 +137,7 @@ describe('App', () => {
     expect(screen.getByRole('region', { name: 'Character' })).toHaveTextContent('Draconian Breacher, level 1');
     expect(screen.queryByText('You die.')).not.toBeInTheDocument();
     expect(map().querySelector('.nh-player')).toHaveTextContent('D');
-    expect(screen.getByRole('region', { name: 'Inventory' })).toHaveTextContent('pickaxe');
+    expect(inUse()).toHaveTextContent('4 more in the pack.');
   });
 
   it('picks things up, shows them in the inventory, and uses them by verb and letter', async () => {
@@ -142,30 +148,40 @@ describe('App', () => {
     getPlayer(state).hp = 10;
     const colour = state.lore.looks.inkOfMending;
     render(<App game={state} random={random} />);
-    const inventory = screen.getByRole('region', { name: 'Inventory' });
-    expect(inventory).toHaveTextContent(`vial of ${colour} ink`);
+    expect(inUse()).toHaveTextContent('Nothing held or worn.');
+    expect(inUse()).toHaveTextContent('1 more in the pack.');
 
     await user.click(map());
     await user.keyboard('[Comma]');
     expect(screen.getByText('You pick up the short sword (b).')).toBeInTheDocument();
-    expect(inventory).toHaveTextContent('short sword');
+    expect(carried(state)).toEqual(['inkOfMending', 'shortSword']);
 
-    // Wield asks which, offering only what can be wielded.
+    // Wield asks which in a menu over the map, offering only what can be wielded.
     await user.keyboard('w');
-    expect(screen.getByRole('status')).toHaveTextContent('Wield which? b short sword. Escape to cancel.');
+    expect(menu()).toHaveAccessibleName('Wield which?');
+    expect(within(menu()).getByRole('button', { name: 'b short sword' })).toBeInTheDocument();
+    expect(menu()).not.toHaveTextContent('ink');
     await user.keyboard('b');
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
-    expect(inventory).toHaveTextContent('short sword (in hand)');
+    noMenu();
+    expect(inUse()).toHaveTextContent('short sword (in hand)');
+
+    // With a weapon in hand, wielding offers bare hands first.
+    await user.keyboard('w');
+    expect(within(menu()).getByRole('button', { name: '- bare hands' })).toBeInTheDocument();
+    await user.keyboard('-');
+    noMenu();
+    expect(inUse()).not.toHaveTextContent('in hand');
 
     await user.keyboard('q');
-    expect(screen.getByRole('status')).toHaveTextContent(`Drink which? a vial of ${colour} ink.`);
+    expect(menu()).toHaveTextContent('Inks');
+    expect(within(menu()).getByRole('button', { name: `a vial of ${colour} ink` })).toBeInTheDocument();
     await user.keyboard('a');
     expect(screen.getByText('That was an ink of mending.')).toBeInTheDocument();
     expect(statusValue('Health')).toBe('18 of 24');
-    expect(inventory).not.toHaveTextContent('ink');
+    expect(carried(state)).toEqual(['shortSword']);
   });
 
-  it('lets a waiting verb go on Escape or a wrong letter, and says so when there is nothing for it', async () => {
+  it('lets a waiting verb go on Escape alone, and says so when there is nothing for it', async () => {
     const user = userEvent.setup();
     const state = withLevel(createGame({ seed: 5 }), testRoom, 1, 1);
     giveItem(state, 'shortSword');
@@ -173,33 +189,139 @@ describe('App', () => {
     await user.click(map());
 
     await user.keyboard('w{Escape}');
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
-    await user.keyboard('wz');
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
-    expect(screen.getByRole('region', { name: 'Inventory' })).not.toHaveTextContent('in hand');
-    expect(statusValue('Time')).toBe('0');
+    noMenu();
+    // A key that means nothing to the menu leaves it open.
+    await user.keyboard('wz{ArrowRight}');
+    expect(menu()).toHaveAccessibleName('Wield which?');
+    await user.keyboard('{Escape}');
+    noMenu();
+    expect(inUse()).not.toHaveTextContent('in hand');
+    expect(statusValue('Turn')).toBe('0');
 
     await user.keyboard('q');
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    noMenu();
     expect(screen.getByText('You have nothing to drink.')).toBeInTheDocument();
   });
 
-  it('offers, on choosing a thing in the inventory, what can be done with it', async () => {
+  it('shows everything carried on an asterisk, and lets the game refuse what does not suit', async () => {
     const user = userEvent.setup();
     const state = withLevel(createGame({ seed: 5 }), testRoom, 1, 1);
-    giveItem(state, 'paddedJacket', { tier: 2 });
+    giveItem(state, 'shortSword');
+    giveItem(state, 'inkOfMending');
     render(<App game={state} random={random} />);
+    await user.click(map());
 
-    await user.click(screen.getByRole('button', { name: /rare padded jacket/ }));
-    expect(screen.queryByRole('button', { name: 'Drink rare padded jacket' })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Wear rare padded jacket' }));
-    expect(screen.getByText('You put on the rare padded jacket.')).toBeInTheDocument();
+    await user.keyboard('q');
+    expect(menu()).not.toHaveTextContent('short sword');
+    await user.keyboard('*');
+    expect(menu()).toHaveTextContent('short sword');
+    await user.keyboard('*');
+    expect(menu()).not.toHaveTextContent('short sword');
+    await user.keyboard('*a');
+    noMenu();
+    expect(screen.getByText('That will not work.')).toBeInTheDocument();
+    expect(statusValue('Turn')).toBe('0');
+  });
+
+  it('chooses from a menu with the pointer as with the keys, the map keeping the keyboard', async () => {
+    const user = userEvent.setup();
+    const state = withLevel(createGame({ seed: 5 }), testRoom, 1, 1);
+    giveItem(state, 'shortSword');
+    render(<App game={state} random={random} />);
+    await user.click(map());
+
+    await user.keyboard('w');
+    await user.click(within(menu()).getByRole('button', { name: 'Esc cancel' }));
+    noMenu();
+    await user.keyboard('w');
+    await user.click(within(menu()).getByRole('button', { name: 'a short sword' }));
+    noMenu();
+    expect(map()).toHaveFocus();
+    expect(inUse()).toHaveTextContent('short sword (in hand)');
+  });
+
+  it('takes from a pile what is ticked: one thing, several, or all', async () => {
+    const user = userEvent.setup();
+    const state = withLevel(createGame({ seed: 5 }), testRoom, 1, 1);
+    placeItem(state, 'dagger', 1, 1);
+    placeItem(state, 'inkOfMending', 1, 1);
+    placeItem(state, 'inkOfMending', 1, 1);
+    placeItem(state, 'shortSword', 1, 1);
+    render(<App game={state} random={random} />);
+    const ticks = () => within(menu()).getAllByRole('button', { pressed: true });
+    await user.click(map());
+
+    // The pile is listed by kind as the pack is, and things alike are one line.
+    await user.keyboard('[Comma]');
+    expect(menu()).toHaveAccessibleName('Pick up what?');
+    expect(within(menu()).getByRole('button', { name: 'a short sword', pressed: false })).toBeInTheDocument();
+    expect(within(menu()).getByRole('button', { name: /^c 2 × vial of/ })).toBeInTheDocument();
+
+    // Enter with nothing ticked takes nothing, and no time.
+    await user.keyboard('{Enter}');
+    noMenu();
+    expect(statusValue('Turn')).toBe('0');
+
+    await user.keyboard('[Comma]ab');
+    expect(ticks()).toHaveLength(2);
+    await user.keyboard('a');
+    expect(ticks()).toHaveLength(1);
+    await user.keyboard(',');
+    expect(ticks()).toHaveLength(3);
+    await user.keyboard('-c{Enter}');
+    // a short sword, b dagger, c the inks
+    noMenu();
+    expect(carried(state)).toEqual(['inkOfMending', 'inkOfMending']);
+    expect(statusValue('Turn')).toBe('1');
+
+    await user.keyboard('[Comma],{Enter}');
+    expect(carried(state).sort()).toEqual(['dagger', 'inkOfMending', 'inkOfMending', 'shortSword']);
+    expect(statusValue('Turn')).toBe('2');
+  });
+
+  it('offers what lies underfoot to the verbs that can take it, by number', async () => {
+    const user = userEvent.setup();
+    const state = withLevel(createGame({ seed: 5 }), testRoom, 1, 1);
+    placeItem(state, 'shortSword', 1, 1);
+    giveItem(state, 'dagger');
+    render(<App game={state} random={random} />);
+    await user.click(map());
+
+    await user.keyboard('w');
+    expect(menu()).toHaveTextContent('On the floor');
+    expect(within(menu()).getByRole('button', { name: '1 short sword' })).toBeInTheDocument();
+    await user.keyboard('1');
+    expect(screen.getByText('You pick up the short sword (b).')).toBeInTheDocument();
+    expect(inUse()).toHaveTextContent('short sword (in hand)');
+    expect(statusValue('Turn')).toBe('1');
+
+    // Dropping is only for what is carried.
+    placeItem(state, 'mace', 1, 1);
+    await user.keyboard('d');
+    expect(menu()).not.toHaveTextContent('On the floor');
+  });
+
+  it('keeps only what is in use beside the map, and offers what can be done with it', async () => {
+    const user = userEvent.setup();
+    const state = withLevel(createGame({ seed: 5 }), testRoom, 1, 1);
+    const jacket = giveItem(state, 'paddedJacket', { tier: 2 });
+    giveItem(state, 'dagger');
+    render(<App game={state} random={random} />);
+    // What is only carried is counted, not listed.
+    expect(inUse()).toHaveTextContent('Nothing held or worn.');
+    expect(inUse()).toHaveTextContent('2 more in the pack. Press i to look through it.');
+    expect(within(inUse()).queryByRole('button')).not.toBeInTheDocument();
+
+    await user.click(map());
+    await user.keyboard('{Shift>}w{/Shift}a');
+    expect(state.equipped.armour).toBe(jacket.id);
+    expect(inUse()).toHaveTextContent('1 more in the pack.');
 
     await user.click(screen.getByRole('button', { name: /rare padded jacket \(worn\)/ }));
     expect(screen.queryByRole('button', { name: 'Wear rare padded jacket' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Drop rare padded jacket' }));
     expect(screen.getByText('You drop the rare padded jacket.')).toBeInTheDocument();
-    expect(screen.getByText('Nothing.')).toBeInTheDocument();
+    expect(inUse()).toHaveTextContent('Nothing held or worn.');
   });
 
   it('announces what lies where the player steps, and explains the pickaxe on picking it up', async () => {
@@ -214,7 +336,7 @@ describe('App', () => {
     expect(screen.getByText('You pick up the pickaxe (a). Hold Shift and a direction to break a wall with it.')).toBeInTheDocument();
   });
 
-  it('uses the pickaxe from its key or the inventory, asking which way', async () => {
+  it('uses the pickaxe from its key or the pack, asking which way', async () => {
     const user = userEvent.setup();
     const state = withLevel(createGame({ seed: 5 }), testRoom, 14, 5);
     giveItem(state, 'pickaxe');
@@ -226,34 +348,126 @@ describe('App', () => {
     await user.keyboard('{ArrowRight}');
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
     expect(screen.getByText('The wall crumbles.')).toBeInTheDocument();
-    expect(statusValue('Time')).toBe('300');
+    expect(statusValue('Turn')).toBe('3');
 
-    await user.click(screen.getByRole('button', { name: /pickaxe/ }));
-    await user.click(screen.getByRole('button', { name: 'Use pickaxe' }));
+    await user.keyboard('ia');
+    await user.click(within(menu()).getByRole('button', { name: 'a use' }));
     expect(screen.getByRole('status')).toHaveTextContent('Which way?');
     expect(map()).toHaveFocus();
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
-    expect(statusValue('Time')).toBe('300');
+    expect(statusValue('Turn')).toBe('3');
   });
 
-  it('inspects what is carried, by key and letter or from the inventory, without taking a turn', async () => {
+  it('eats from the pack or from underfoot, shows hunger in the status, and says what broke a meal off', async () => {
+    const user = userEvent.setup();
+    const state = withLevel(createGame({ seed: 5 }), testRoom, 1, 1);
+    state.nutrition = 100;
+    giveItem(state, 'ration');
+    placeItem(state, 'apple', 1, 1);
+    render(<App game={state} random={random} />);
+    expect(statusValue('State')).toBe('Hungry');
+    await user.click(map());
+
+    await user.keyboard('e');
+    expect(menu()).toHaveAccessibleName('Eat which?');
+    expect(menu()).toHaveTextContent('Food');
+    expect(within(menu()).getByRole('button', { name: '1 apple' })).toBeInTheDocument();
+    await user.keyboard('1');
+    expect(screen.getByText('You finish the apple.')).toBeInTheDocument();
+    expect(statusValue('Turn')).toBe('1');
+
+    await user.keyboard('ea');
+    expect(screen.getByText('You start on the ration.')).toBeInTheDocument();
+    expect(screen.getByText('You are no longer hungry.')).toBeInTheDocument();
+    expect(statusValue('Turn')).toBe('6');
+    expect(carried(state)).toEqual([]);
+
+    await user.keyboard('e');
+    noMenu();
+    expect(screen.getByText('You have nothing to eat.')).toBeInTheDocument();
+  });
+
+  it('warns of hunger over the map, and holds the worse warnings until a key is pressed', async () => {
+    const user = userEvent.setup();
+    const state = withLevel(createGame({ seed: 5 }), testRoom, 1, 1);
+    state.nutrition = 151;
+    render(<App game={state} random={random} />);
+    await user.click(map());
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    // Hungry is said over the map and goes with the next thing done.
+    await user.keyboard('[Period][Period]');
+    expect(screen.getByRole('alert')).toHaveTextContent('You are hungry. You should eat.');
+    expect(statusValue('State')).toBe('Hungry');
+    await user.keyboard('[Period]');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(statusValue('Turn')).toBe('3');
+
+    // Weak stays until a key is pressed, and that key does nothing else.
+    state.nutrition = 50;
+    await user.keyboard('[Period]');
+    expect(screen.getByRole('alert')).toHaveTextContent('You are weak with hunger. Eat soon, or you will start to pass out. Press any key.');
+    expect(statusValue('Turn')).toBe('4');
+    await user.keyboard('[Period]');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(statusValue('Turn')).toBe('4');
+    await user.keyboard('[Period]');
+    expect(statusValue('Turn')).toBe('5');
+  });
+
+  it('looks through the pack in a menu, and closely at one thing, acting on it by its verb\'s key', async () => {
     const user = userEvent.setup();
     const state = withLevel(createGame({ seed: 5 }), testRoom, 1, 1);
     giveItem(state, 'shortSword', { tier: 2 });
     giveItem(state, 'pickaxe');
+    placeItem(state, 'dagger', 1, 1);
+    render(<App game={state} random={random} />);
+    await user.click(map());
+
+    await user.keyboard('i');
+    expect(menu()).toHaveAccessibleName('Carrying');
+    expect(menu()).toHaveTextContent('Weapons');
+    expect(menu()).toHaveTextContent('Tools');
+    expect(menu()).toHaveTextContent('On the floor');
+
+    await user.keyboard('a');
+    expect(menu()).toHaveAccessibleName('Rare short sword');
+    expect(menu()).toHaveTextContent('It does 5 to 9 when it hits.');
+    expect(within(menu()).getByRole('button', { name: 'w wield' })).toBeInTheDocument();
+    expect(within(menu()).queryByRole('button', { name: 'q drink' })).not.toBeInTheDocument();
+    expect(statusValue('Turn')).toBe('0');
+
+    // Escape goes back to the pack, and again closes it.
+    await user.keyboard('{Escape}');
+    expect(menu()).toHaveAccessibleName('Carrying');
+    await user.keyboard('aw');
+    noMenu();
+    expect(inUse()).toHaveTextContent('rare short sword (in hand)');
+
+    // What lies underfoot can be looked at the same way, and picked up from there.
+    await user.keyboard('i1');
+    expect(menu()).toHaveAccessibleName('Dagger');
+    await user.keyboard('[Comma]');
+    noMenu();
+    expect(screen.getByText('You pick up the dagger (c).')).toBeInTheDocument();
+
+    await user.keyboard('i{Escape}');
+    noMenu();
+  });
+
+  it('inspects what is in use from beside the map, without taking a turn', async () => {
+    const user = userEvent.setup();
+    const state = withLevel(createGame({ seed: 5 }), testRoom, 1, 1);
+    state.equipped.weapon = giveItem(state, 'shortSword', { tier: 2 }).id;
     render(<App game={state} random={random} />);
     const inspector = screen.getByRole('region', { name: 'Inspecting' });
 
-    await user.click(map());
-    await user.keyboard('ia');
+    await user.click(screen.getByRole('button', { name: /rare short sword/ }));
+    await user.click(screen.getByRole('button', { name: 'Inspect rare short sword' }));
     expect(inspector).toHaveTextContent('Rare short sword');
     expect(inspector).toHaveTextContent('It does 5 to 9 when it hits.');
-
-    await user.click(screen.getByRole('button', { name: /pickaxe/ }));
-    await user.click(screen.getByRole('button', { name: 'Inspect pickaxe' }));
-    expect(inspector).toHaveTextContent('It breaks walls.');
-    expect(statusValue('Time')).toBe('0');
+    expect(statusValue('Turn')).toBe('0');
   });
 
   it('looks around the level with a cursor, describing what is under it, without taking a turn', async () => {
@@ -281,7 +495,7 @@ describe('App', () => {
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
     expect(cursor()?.hidden).toBe(true);
     expect(inspector).toHaveTextContent('Short sword');
-    expect(statusValue('Time')).toBe('0');
+    expect(statusValue('Turn')).toBe('0');
   });
 
   it('keeps the run when the page is put away, so it can be carried on', async () => {
@@ -294,7 +508,7 @@ describe('App', () => {
     putPageAway();
     const kept = loadGame(window.localStorage.getItem('novahack.save') ?? '');
     expect(kept?.seed).toBe(5);
-    expect(String(kept?.time)).toBe(statusValue('Time'));
+    expect(String((kept?.time ?? 0) / 100)).toBe(statusValue('Turn'));
   });
 
   it('keeps nothing of a run that has ended', async () => {

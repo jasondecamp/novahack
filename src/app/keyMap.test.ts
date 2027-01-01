@@ -23,7 +23,7 @@ describe('keyOf', () => {
 
 describe('the key maps', () => {
   it('give every command a label and an engine command', () => {
-    expect(commandIds).toHaveLength(36);
+    expect(commandIds).toHaveLength(37);
     expect(directionOf('moveSouthWest')).toEqual({ dx: -1, dy: 1 });
     expect(directionOf('digSouthWest')).toBeUndefined();
     expect(commandFor('look')).toBeUndefined();
@@ -92,8 +92,15 @@ describe('rebinding', () => {
   it('labels keys for people', () => {
     expect(keyLabel('ArrowUp')).toBe('Up arrow');
     expect(keyLabel('Shift+Numpad8')).toBe('Shift + Number pad 8');
-    expect(keyLabel('KeyH')).toBe('H');
-    expect(keyLabel('Shift+Period')).toBe('Shift + .');
+    // A key that types a character is shown as that character, in the case it comes out in.
+    expect(keyLabel('KeyH')).toBe('h');
+    expect(keyLabel('Shift+KeyH')).toBe('H');
+    expect(keyLabel('Period')).toBe('.');
+    expect(keyLabel('Shift+Period')).toBe('>');
+    expect(keyLabel('Shift+Comma')).toBe('<');
+    expect(keyLabel('Shift+Digit8')).toBe('*');
+    expect(keyLabel('Shift+ArrowUp')).toBe('Shift + Up arrow');
+    expect(keyLabel('Space')).toBe('Space');
   });
 
   it('reads back a saved map and refuses anything else', () => {
