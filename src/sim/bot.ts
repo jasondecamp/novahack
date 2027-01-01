@@ -1,7 +1,12 @@
-import { getPlayer, holdsGlyph, isSeen, isVisible, itemKinds, itemLetters, skillIds, terrainAt } from '../engine';
+import {
+  apparent, canStride, getPlayer, holdsGlyph, isSeen, isVisible, itemKinds, itemLetters, skillIds, terrainAt,
+} from '../engine';
 import type { CarriedItem, Command, GameState, ItemId, Step } from '../engine';
 
 const steps: readonly Step[] = [-1, 0, 1];
+
+/** How many times it searches beside a stretch of wall before trying elsewhere, and before giving that stretch up. */
+const searchLimits = { first: 10, last: 40 } as const;
 
 const stepToward = (from: number, to: number): Step => (to > from ? 1 : to < from ? -1 : 0);
 
@@ -35,7 +40,9 @@ const firstStepTo = (state: GameState, wanted: (x: number, y: number) => boolean
       for (const dx of steps) {
         const next = (y + dy) * level.width + x + dx;
         if (cameFrom.has(next) || occupied.has(next)) continue;
-        if (!isSeen(level, x + dx, y + dy) || terrainAt(level, x + dx, y + dy) === 'wall') continue;
+        // A shut door is walked into like anything else, and opens; doorways are not taken at a slant.
+        if (!isSeen(level, x + dx, y + dy) || apparent(terrainAt(level, x + dx, y + dy)) === 'wall') continue;
+        if (!canStride(level, x, y, x + dx, y + dy)) continue;
         cameFrom.set(next, at);
         queue.push(next);
       }
@@ -51,14 +58,16 @@ const firstStepTo = (state: GameState, wanted: (x: number, y: number) => boolean
  * uses the better weapon and armour, drinks and reads to find out what
  * things are, takes the stairs down when it knows where they are, and
  * explores when it doesn't. Once it has the glyph it makes for the stairs up
- * instead. It never retreats, rests, or digs, so it marks a floor for how a
- * run goes, not a ceiling.
+ * instead. When there is nowhere left to go it searches for what is hidden.
+ * It never retreats, rests, or digs, so it marks a floor for how a run goes,
+ * not a ceiling.
  *
  * It remembers two things between turns. One is which of its hands and back
  * turned out to be holding something cursed, so that it stops trying to
  * change it. The other is where it last saw a creature it was going after:
  * the way to a creature often passes through a tile it can't be seen from,
- * and a player who forgot it there would turn back and pace for ever.
+ * and a player who forgot it there would turn back and pace for ever. It
+ * also remembers which doors it found locked, and kicks those in.
  */
 export const createBot = () => {
   const stuck = new Set<'weapon' | 'armour'>();
@@ -67,7 +76,13 @@ export const createBot = () => {
   // The advances it has asked for, so that one that was refused isn't asked for again at that rank.
   const triedSkills = new Set<string>();
 
-  return (state: GameState): Command => {
+  // How many times it has searched beside each stretch of wall.
+  const searched = new Map<string, number>();
+  // The doors it has walked into and found locked, and the step it last tried.
+  const locked = new Set<string>();
+  let lastStep: { key: string; time: number } | undefined;
+
+  const choose = (state: GameState): Command => {
     const { level, lore } = state;
     const player = getPlayer(state);
 
@@ -89,7 +104,8 @@ export const createBot = () => {
     }
 
     const adjacent = state.actors.find((actor) =>
-      actor !== player && Math.max(Math.abs(actor.x - player.x), Math.abs(actor.y - player.y)) === 1);
+      actor !== player && Math.max(Math.abs(actor.x - player.x), Math.abs(actor.y - player.y)) === 1 &&
+      canStride(level, player.x, player.y, actor.x, actor.y));
     const known = (id: ItemId) => lore.known[id] === true;
     const hurt = player.hp <= player.maxHp / 2;
 
@@ -171,7 +187,51 @@ export const createBot = () => {
       steps.some((dy) => steps.some((dx) => !isSeen(level, x + dx, y + dy))));
     if (toFrontier != null) return { type: 'move', ...toFrontier };
 
+    // Nowhere left to go: the way on is hidden. It searches the walls it can
+    // reach, the ends of corridors first, a few times each and then many.
+    const wallsBy = (x: number, y: number, most: number) => {
+      const walls: string[] = [];
+      for (const dy of steps) {
+        for (const dx of steps) {
+          const [wx, wy] = [x + dx, y + dy];
+          const inside = wx > 0 && wy > 0 && wx < level.width - 1 && wy < level.height - 1;
+          const key = `${state.depth}:${wx},${wy}`;
+          if (inside && apparent(terrainAt(level, wx, wy)) === 'wall' && (searched.get(key) ?? 0) < most) walls.push(key);
+        }
+      }
+      return walls;
+    };
+    const deadEnd = (x: number, y: number) =>
+      steps.flatMap((dy) => steps.map((dx) => apparent(terrainAt(level, x + dx, y + dy)) !== 'wall')).filter(Boolean).length <= 2;
+    for (const most of [searchLimits.first, searchLimits.last]) {
+      for (const endsOnly of [true, false]) {
+        const worth = (x: number, y: number) => (!endsOnly || deadEnd(x, y)) && wallsBy(x, y, most).length > 0;
+        if (worth(player.x, player.y)) {
+          wallsBy(player.x, player.y, most).forEach((key) => searched.set(key, (searched.get(key) ?? 0) + 1));
+          return { type: 'search' };
+        }
+        const toWall = firstStepTo(state, worth);
+        if (toWall != null) return { type: 'move', ...toWall };
+      }
+    }
+
     return { type: 'wait' };
+  };
+
+  return (state: GameState): Command => {
+    // A step that took no time was into a door that would not open.
+    if (lastStep != null && lastStep.time === state.time) locked.add(lastStep.key);
+    lastStep = undefined;
+    const command = choose(state);
+    if (command.type !== 'move') return command;
+    const player = getPlayer(state);
+    const x = player.x + command.dx;
+    const y = player.y + command.dy;
+    const key = `${state.depth}:${x},${y}`;
+    if (apparent(terrainAt(state.level, x, y)) !== 'doorClosed') return command;
+    if (locked.has(key)) return { type: 'kick', dx: command.dx, dy: command.dy };
+    lastStep = { key, time: state.time };
+    return command;
   };
 };
 

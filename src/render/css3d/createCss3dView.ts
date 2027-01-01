@@ -1,4 +1,6 @@
-import { getPlayer, isVisible, itemColour, itemGlyphs, itemKinds, sightRadius } from '../../engine';
+import {
+  apparent, getPlayer, isSolid, isVisible, itemColour, itemGlyphs, itemKinds, sightRadius, terrainAt,
+} from '../../engine';
 import type { GameEvent, GameState, Item } from '../../engine';
 import type { View } from '../view';
 import './css3d.css';
@@ -46,11 +48,15 @@ const tilt = 35;
 const lean = 65;
 /**
  * How far forward of the middle of its tile the dagger stands, in tiles, so
- * that its point comes down on the dot the floor is drawn with.
+ * that its point comes down on the dot at the middle of the tile.
  */
-const graveForward = 0.3;
+const graveForward = -0.02;
+/** How far a full stop is raised where its ink can't be measured, as a share of the font's size. */
+const usualDotRise = 0.31;
 /** How long a creature's letter takes to shrink away and burst, after which it is cleared off. */
 const fallTime = 650;
+/** How thick a door is, and the sill under it, as a share of the tile it crosses. */
+const doorThickness = 0.4;
 /** How long a creature takes to change shape: its letter sinks flat, and the new one rises. */
 const morphTime = 500;
 /** A level fits the stage when it fills this share of its width; the rest allows for perspective. */
@@ -111,6 +117,8 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
   const morphs = new Map<number, ReturnType<typeof setTimeout>>();
   // The topmost thing on each tile that has any, by the thing's id.
   const things = new Map<number, HTMLElement>();
+  // The doors the player knows of, by the tile each is on.
+  const doors = new Map<number, { element: HTMLElement; leaves: HTMLElement[]; across: boolean }>();
 
   // How wide one character of the map's font is, as a share of its size.
   const measureAdvance = () => {
@@ -121,6 +129,21 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
     const advance = probe.getBoundingClientRect().width / 2000;
     probe.remove();
     return advance > 0 ? advance : 0.6;
+  };
+
+  // How far below the middle of its line a full stop's ink sits, as a share
+  // of the font's size. The floor's dots are raised by this much, so that
+  // each is at the middle of its tile, where everything else on a tile is.
+  const dotRise = () => {
+    if (typeof CanvasRenderingContext2D === 'undefined') return usualDotRise;
+    const context = document.createElement('canvas').getContext('2d');
+    if (context == null) return usualDotRise;
+    context.font = `400 100px ${getComputedStyle(stage).fontFamily}`;
+    const measured = context.measureText('.');
+    const line = (measured.fontBoundingBoxAscent - measured.fontBoundingBoxDescent) / 2;
+    const ink = (measured.actualBoundingBoxAscent - measured.actualBoundingBoxDescent) / 2;
+    const rise = (line - ink) / 100;
+    return Number.isFinite(rise) && rise > 0 && rise < 1 ? rise : usualDotRise;
   };
 
   // How far the middle of a glyph's ink is from the middle of its cell, as a
@@ -328,6 +351,80 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
     });
   };
 
+  // A door is two leaves that meet in the middle of its doorway and slide
+  // apart into the walls to either side. Each is a block as tall as the wall,
+  // with a top and faces, so that it shows from wherever it is seen. Shut,
+  // they fill the doorway; open, each is drawn back into its wall and out of
+  // sight, leaving only the sill, which the floor is drawn with. An empty or broken doorway has nothing in it.
+  const makeDoor = (x: number, y: number, across: boolean) => {
+    const element = document.createElement('div');
+    element.className = 'nh-doorway';
+    element.style.transform = `translate3d(${x * tileWidth}px, ${y * tileDepth}px, 0)`;
+    // How thick the door is. The sill it slides along is as thick, and is part of the floor.
+    const thick = across ? tileDepth * doorThickness : tileWidth * doorThickness;
+    const leaves = [0, 1].map((second) => {
+      const leaf = document.createElement('i');
+      leaf.className = 'nh-leaf';
+      // Where the leaf stands on the floor. It is drawn back toward its own wall.
+      const [left, top, width, height] = across
+        ? [second * (tileWidth / 2), (tileDepth - thick) / 2, tileWidth / 2, thick]
+        : [(tileWidth - thick) / 2, second * (tileDepth / 2), thick, tileDepth / 2];
+      leaf.style.cssText = `left:${left}px;top:${top}px;width:${width}px;height:${height}px`;
+      leaf.style.transformOrigin = second === 0 ? '0 0' : '100% 100%';
+      const face = (name: string, css: string) => {
+        const side = document.createElement('b');
+        side.className = `nh-${name}`;
+        side.style.cssText = css;
+        leaf.append(side);
+      };
+      face('lid', `width:${width}px;height:${height}px;transform:translate3d(0, 0, ${wallHeight}px)`);
+      face('front', `width:${width}px;height:${wallHeight}px;transform:translate3d(0, ${height}px, ${wallHeight}px) rotateX(-90deg)`);
+      face('flank', `width:${wallHeight}px;height:${height}px;transform:rotateY(-90deg)`);
+      face('flank', `width:${wallHeight}px;height:${height}px;transform:translate3d(${width}px, 0, 0) rotateY(-90deg)`);
+      return leaf;
+    });
+    element.append(...leaves);
+    world.append(element);
+    return { element, leaves, across };
+  };
+
+  const syncDoors = (state: GameState) => {
+    const { level } = state;
+    const shown = new Set<number>();
+    level.terrain.forEach((actual, tile) => {
+      const terrain = apparent(actual);
+      if (terrain !== 'doorOpen' && terrain !== 'doorClosed') return;
+      const x = tile % level.width;
+      const y = Math.floor(tile / level.width);
+      const { known, lit } = knowledgeOf(state, x, y);
+      if (!known) return;
+      shown.add(tile);
+      // Which way the doorway runs: with wall to the east and west of it, its
+      // leaves part east and west; otherwise they part north and south.
+      const across = isSolid(terrainAt(level, x - 1, y)) && isSolid(terrainAt(level, x + 1, y));
+      let door = doors.get(tile);
+      if (door != null && door.across !== across) {
+        door.element.remove();
+        door = undefined;
+      }
+      if (door == null) {
+        door = makeDoor(x, y, across);
+        doors.set(tile, door);
+      }
+      const drawn = terrain === 'doorOpen' ? 0 : 1;
+      door.leaves.forEach((leaf) => {
+        leaf.style.transform = across ? `scaleX(${drawn})` : `scaleY(${drawn})`;
+      });
+      door.element.classList.toggle('nh-open', terrain === 'doorOpen');
+      door.element.classList.toggle('nh-remembered', !lit);
+    });
+    doors.forEach(({ element }, tile) => {
+      if (shown.has(tile)) return;
+      element.remove();
+      doors.delete(tile);
+    });
+  };
+
   const syncActors = (state: GameState) => {
     const seen = new Set<number>();
     // Once the run is over the level is laid bare, and so is everyone on it.
@@ -411,6 +508,7 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
     world.replaceChildren();
     morphs.forEach((timer) => clearTimeout(timer));
     morphs.clear();
+    doors.clear();
     actors.clear();
     things.clear();
     rows = { floor: [], top: [], face: [] };
@@ -428,8 +526,12 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
     stageWidth = container.clientWidth > 0 ? container.clientWidth : 960;
     stage.style.fontSize = `${glyphSize}px`;
     tileWidth = glyphSize * measureAdvance();
+    stage.style.setProperty('--nh-dot-rise', String(dotRise()));
     tileDepth = tileWidth * 1.6;
     wallHeight = tileDepth * 0.8;
+    // Half the thickness of a door's sill, each way it can run.
+    stage.style.setProperty('--nh-sill-across', `${(tileDepth * doorThickness) / 2}px`);
+    stage.style.setProperty('--nh-sill-along', `${(tileWidth * doorThickness) / 2}px`);
 
     const depth = height * tileDepth;
     // The stage keeps one height whatever the level or the zoom, so nothing around it moves.
@@ -482,6 +584,7 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
 
     for (let y = 0; y < height; y += 1) write(state, y);
     for (let boundary = 1; boundary < width; boundary += 1) writeSide(state, boundary);
+    syncDoors(state);
     syncActors(state);
     syncThings(state);
     // A level drawn afresh appears already in place around the player. Left
@@ -536,6 +639,14 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
         writeSide(state, event.x + 1);
       });
     }
+    if (events.some((event) =>
+      event.type === 'terrainChanged' || event.type === 'sightChanged' || event.type === 'levelRevealed' || event.type === 'died')) {
+      syncDoors(state);
+    }
+    // A trap found, sprung, or taken apart changes the floor it is on.
+    events.forEach((event) => {
+      if (event.type === 'found' || event.type === 'sprung' || event.type === 'disarmed') write(state, event.y);
+    });
     // A creature that died where the player could see it goes out with a flourish.
     events.forEach((event) => {
       if (event.type !== 'died' || event.actorId === state.playerId) return;
@@ -552,7 +663,7 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
     });
     // Anything that changes where an actor is or how it fares changes its type.
     if (events.some((event) =>
-      event.type === 'moved' || event.type === 'died' || event.type === 'attacked' || event.type === 'shifted' ||
+      event.type === 'moved' || event.type === 'died' || event.type === 'attacked' || event.type === 'shifted' || event.type === 'sprung' ||
       event.type === 'used' || event.type === 'sightChanged' || event.type === 'levelRevealed')) {
       syncActors(state);
       aim(state);

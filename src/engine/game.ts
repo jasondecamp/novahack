@@ -7,13 +7,19 @@ import { creatureKind } from './creatures';
 import { generateLevel, lastDepth } from './generate';
 import { itemKinds, letterFor } from './items';
 import type { CarriedItem, Item, ItemId } from './items';
-import { findTerrain, inBounds, isFixed, isVisible, setTerrain, terrainAt, tileIndex } from './level';
+import {
+  blocksWay, canStride, findTerrain, inBounds, isDoor, isFixed, isShut, isSolid, isVisible, setTerrain, terrainAt, tileIndex,
+  trapAt,
+} from './level';
 import { populateLevel, spawnCreature } from './populate';
 import { createStream, nextRandom, randomInt } from './rng';
 import type { RngState } from './rng';
 import { lookFrom, sightRadius } from './sight';
 import { loudness, quietened, stepsFrom } from './sound';
+import type { DoorCost } from './sound';
 import { createLore, rollBlessing, rollDrop, stockLevel } from './stock';
+import { trapKinds } from './traps';
+import type { Trap, TrapKind } from './traps';
 import type { Actor, Command, GameEvent, GameOptions, GameState, Step } from './types';
 
 const normalSpeed = 100;
@@ -38,6 +44,19 @@ const creatureLoad = 3;
 const takeReach = 5;
 /** Digging takes this many times as long as a step. */
 const digActions = 3;
+/** The player steps over a trap they know of, without setting it off, one time in this many (NetHack's figure). */
+const avoidOdds = 5;
+/**
+ * A search finds a hidden door or passage beside the player one time in 7,
+ * and a trap one time in 8 (NetHack's figures), for someone of middling
+ * wisdom. Each point of wisdom over or under ten is a tenth more or less.
+ */
+const findOdds = { way: 1 / 7, trap: 1 / 8 } as const;
+/** The chance a kick breaks a door in, and of taking a trap apart, before strength and dexterity have their say. */
+const kickChance = 0.3;
+const disarmChance = 0.4;
+/** A trap that is fumbled goes off one time in this many. */
+const fumbleOdds = 3;
 
 const has = (state: GameState, trait: GameState['growth']['traits'][number]) => state.growth.traits.includes(trait);
 
@@ -125,7 +144,23 @@ const actorAt = (state: GameState, x: number, y: number) =>
   state.actors.find((actor) => actor.x === x && actor.y === y);
 
 const canStand = (state: GameState, x: number, y: number) =>
-  terrainAt(state.level, x, y) !== 'wall' && actorAt(state, x, y) == null;
+  !blocksWay(terrainAt(state.level, x, y)) && actorAt(state, x, y) == null;
+
+// Whether an actor can take one step to a tile beside it.
+const canStep = (state: GameState, actor: Actor, x: number, y: number) =>
+  canStand(state, x, y) && canStride(state.level, actor.x, actor.y, x, y);
+
+// A floor tile nobody stands on, taken at random: where someone lands who is sent across the level.
+const openTile = (state: GameState) => {
+  const open: number[] = [];
+  state.level.terrain.forEach((terrain, index) => {
+    const x = index % state.level.width;
+    const y = Math.floor(index / state.level.width);
+    if (terrain === 'floor' && actorAt(state, x, y) == null) open.push(index);
+  });
+  const tile = open[randomInt(state.streams.play, 0, open.length)];
+  return tile == null ? undefined : { x: tile % state.level.width, y: Math.floor(tile / state.level.width) };
+};
 
 export const getPlayer = (state: GameState): Actor => {
   const player = state.actors.find((actor) => actor.id === state.playerId);
@@ -248,6 +283,7 @@ const rouseLevel = (state: GameState, refill: boolean) => {
 
 const strides: readonly Step[] = [-1, 0, 1];
 
+// Puts an actor on a tile. What lies in wait there is `tread`'s business.
 const walk = (state: GameState, actor: Actor, x: number, y: number, events: GameEvent[]) => {
   events.push({ type: 'moved', actorId: actor.id, fromX: actor.x, fromY: actor.y, toX: x, toY: y });
   actor.x = x;
@@ -255,12 +291,12 @@ const walk = (state: GameState, actor: Actor, x: number, y: number, events: Game
 };
 
 // A step taken at random, if there is room where it would lead.
-const drift = (state: GameState, creature: Actor, events: GameEvent[]) => {
+const drift = (state: GameState, creature: Actor, events: GameEvent[], step = walk) => {
   const rng = state.streams.play;
   const dx = strides[randomInt(rng, 0, 3)] ?? 0;
   const dy = strides[randomInt(rng, 0, 3)] ?? 0;
-  if ((dx !== 0 || dy !== 0) && canStand(state, creature.x + dx, creature.y + dy)) {
-    walk(state, creature, creature.x + dx, creature.y + dy, events);
+  if ((dx !== 0 || dy !== 0) && canStep(state, creature, creature.x + dx, creature.y + dy)) {
+    step(state, creature, creature.x + dx, creature.y + dy, events);
   }
 };
 
@@ -283,8 +319,9 @@ const catchUp = (state: GameState, elapsed: number) => {
 
 // Moves the player to another level. The one they leave is kept as it is,
 // creatures and all, and nothing on it moves until they come back. A level
-// they have been to before is brought back; one they haven't is made.
-const changeLevel = (state: GameState, depth: number, from: 'above' | 'below') => {
+// they have been to before is brought back; one they haven't is made. One
+// who `fell` there lands wherever they land, not on the stairs.
+const changeLevel = (state: GameState, depth: number, from: 'above' | 'below', fell = false) => {
   const player = getPlayer(state);
   state.floors[state.depth] = {
     level: state.level,
@@ -316,7 +353,7 @@ const changeLevel = (state: GameState, depth: number, from: 'above' | 'below') =
     state.nextActorId += creatures.length;
     state.level = made.level;
     state.actors = [player, ...creatures];
-    state.items = stockLevel(state.seed, depth, made.level, state.nextItemId, roles[state.character.role].favours);
+    state.items = stockLevel(state.seed, depth, made.level, state.nextItemId, roles[state.character.role].favours, made.closets);
     state.nextItemId += state.items.length;
     outfit(state, creatures, createStream(state.seed, `gear:${depth}`));
     state.refilledHere = false;
@@ -325,7 +362,8 @@ const changeLevel = (state: GameState, depth: number, from: 'above' | 'below') =
   state.deepest = Math.max(state.deepest, depth);
 
   // The player stands on the stairs they came by. Anyone already there makes way.
-  const stairs = findTerrain(state.level, from === 'above' ? 'stairsUp' : 'stairsDown') ?? { x: player.x, y: player.y };
+  const flight = findTerrain(state.level, from === 'above' ? 'stairsUp' : 'stairsDown') ?? { x: player.x, y: player.y };
+  const stairs = (fell ? openTile(state) : undefined) ?? flight;
   const inTheWay = state.actors.find((actor) => actor !== player && actor.x === stairs.x && actor.y === stairs.y);
   player.x = stairs.x;
   player.y = stairs.y;
@@ -344,6 +382,21 @@ const changeLevel = (state: GameState, depth: number, from: 'above' | 'below') =
     }
   }
   if (kept != null) catchUp(state, player.readyAt - kept.leftAt);
+  // Whatever fell here through a trap door while the player was elsewhere is
+  // somewhere on the level, as it was when it fell.
+  (state.fallen[depth] ?? []).forEach((creature) => {
+    const to = openTile(state);
+    if (to == null) return;
+    creature.x = to.x;
+    creature.y = to.y;
+    creature.readyAt = player.readyAt;
+    (creature.carrying ?? []).forEach((item) => {
+      item.x = to.x;
+      item.y = to.y;
+    });
+    state.actors.push(creature);
+  });
+  delete state.fallen[depth];
   if (holdsGlyph(state)) rouseLevel(state, true);
   refreshSight(state);
 };
@@ -375,7 +428,7 @@ export const createGame = (options: GameOptions): GameState => {
     asleep: false,
   };
   const creatures = populateLevel({ seed, depth, playerLevel: 1, ...made, firstId: player.id + 1 });
-  const items = stockLevel(seed, depth, made.level, 1, role.favours);
+  const items = stockLevel(seed, depth, made.level, 1, role.favours, made.closets);
 
   // What the role starts out with, in hand and on where it should be. Things
   // that are alike go under one letter.
@@ -419,6 +472,7 @@ export const createGame = (options: GameOptions): GameState => {
     lore: createLore(seed),
     effects: { quickUntil: 0, slowUntil: 0 },
     floors: {},
+    fallen: {},
     playerId: player.id,
     nextActorId: player.id + 1 + creatures.length,
     nextItemId: 1 + items.length + inventory.length,
@@ -489,8 +543,11 @@ const leave = (state: GameState, creature: Actor, events: GameEvent[]) => {
 
 // Takes health from someone. One whose health runs out dies: a creature is
 // removed from the level, leaving what it had, and the sound of it wakes
-// whatever sleeps nearby. The player's death ends the run.
-const hurt = (state: GameState, attacker: Actor, defender: Actor, damage: number, events: GameEvent[]) => {
+// whatever sleeps nearby. The player's death ends the run. What has no
+// attacker, such as a trap, is the `cause`.
+const hurt = (
+  state: GameState, attacker: Actor | undefined, defender: Actor, damage: number, events: GameEvent[], cause = 'trap',
+) => {
   const player = getPlayer(state);
   defender.hp -= damage;
   defender.provoked = true;
@@ -502,7 +559,7 @@ const hurt = (state: GameState, attacker: Actor, defender: Actor, damage: number
   }
   events.push({ type: 'died', actorId: defender.id, kind: defender.kind, x: defender.x, y: defender.y });
   if (defender === player) {
-    state.over = { outcome: 'died', killedBy: attacker.kind };
+    state.over = { outcome: 'died', killedBy: attacker?.kind ?? cause };
     return;
   }
   state.actors = state.actors.filter((actor) => actor !== defender);
@@ -555,6 +612,75 @@ const attack = (state: GameState, attacker: Actor, defender: Actor, events: Game
     exercise(state, player, hit ? 'constitution' : 'dexterity', events);
   }
   if (hit) hurt(state, attacker, defender, damage, events);
+};
+
+// A trap goes off under someone. What it does is in its row of the table.
+const spring = (state: GameState, actor: Actor, trap: Trap, events: GameEvent[]) => {
+  const player = getPlayer(state);
+  const rng = state.streams.play;
+  const kind: TrapKind = trapKinds[trap.kind];
+  const damage = kind.damage == null ? 0 : randomInt(rng, kind.damage[0], kind.damage[1] + 1);
+  // A trap the player sees go off is one they know of from then on.
+  if (actor === player || isVisible(state.level, trap.x, trap.y)) trap.found = true;
+  if (kind.once === true) state.level.traps = state.level.traps.filter((other) => other !== trap);
+  events.push({ type: 'sprung', actorId: actor.id, kind: actor.kind, trap: trap.kind, x: trap.x, y: trap.y, damage });
+  if (kind.noise != null) makeNoise(state, trap.x, trap.y, kind.noise, events, true);
+  if (damage > 0) hurt(state, undefined, actor, damage, events, trap.kind);
+  if (actor.hp <= 0) return;
+  if (kind.holds != null) actor.held = randomInt(rng, kind.holds[0], kind.holds[1] + 1);
+
+  if (kind.sends === 'displace') {
+    const to = openTile(state);
+    if (to == null) return;
+    walk(state, actor, to.x, to.y, events);
+    if (actor !== player) return;
+    events.push({ type: 'whisked' });
+    refreshSight(state);
+    events.push({ type: 'levelRevealed' });
+  } else if (kind.sends === 'fall') {
+    if (state.depth >= lastDepth) return;
+    if (actor !== player) {
+      // What falls is gone from this level, with what it carried, and is on the one below from now on.
+      state.actors = state.actors.filter((other) => other !== actor);
+      delete actor.held;
+      delete actor.heard;
+      state.fallen[state.depth + 1] = [...(state.fallen[state.depth + 1] ?? []), actor];
+    } else {
+      changeLevel(state, state.depth + 1, 'above', true);
+      events.push({ type: 'arrived', depth: state.depth, from: 'above', fell: true });
+    }
+  }
+};
+
+// A step onto a tile, and whatever lies in wait there. The player has one
+// chance in a few of stepping over a trap they already know of.
+const tread = (state: GameState, actor: Actor, x: number, y: number, events: GameEvent[]) => {
+  walk(state, actor, x, y, events);
+  const trap = trapAt(state.level, x, y);
+  if (trap == null) return;
+  if (actor.id === state.playerId && trap.found && randomInt(state.streams.play, 0, avoidOdds) === 0) {
+    events.push({ type: 'avoided', trap: trap.kind, x, y });
+    return;
+  }
+  spring(state, actor, trap, events);
+};
+
+// Someone a trap has hold of strains against it for a turn.
+const strain = (actor: Actor, events: GameEvent[]) => {
+  const left = (actor.held ?? 0) - 1;
+  if (left > 0) actor.held = left;
+  else delete actor.held;
+  events.push({ type: 'held', actorId: actor.id, kind: actor.kind, freed: left <= 0 });
+};
+
+// A door is opened, shut, or broken, or a stretch of wall turns out to be
+// something else: the terrain changes, and with it what can be seen.
+const alter = (state: GameState, x: number, y: number, to: GameState['level']['terrain'][number], events: GameEvent[]) => {
+  const from = terrainAt(state.level, x, y);
+  setTerrain(state.level, x, y, to);
+  events.push({ type: 'terrainChanged', x, y, from, to });
+  refreshSight(state);
+  events.push({ type: 'sightChanged' });
 };
 
 const carried = (state: GameState, id: number) => state.inventory.find((item) => item.id === id);
@@ -677,9 +803,12 @@ const blast = (state: GameState, player: Actor, item: CarriedItem, dx: Step, dy:
   for (let by = y - 1; by <= y + 1; by += 1) {
     for (let bx = x - 1; bx <= x + 1; bx += 1) {
       if (!inBounds(state.level, bx, by)) continue;
-      if (terrainAt(state.level, bx, by) === 'wall' && !isFixed(state.level, bx, by)) {
-        setTerrain(state.level, bx, by, 'floor');
-        events.push({ type: 'terrainChanged', x: bx, y: by, from: 'wall', to: 'floor' });
+      // Walls are broken down, and a door is blown out of its frame.
+      const terrain = terrainAt(state.level, bx, by);
+      const broken = isDoor(terrain) ? 'doorway' : 'floor';
+      if ((isSolid(terrain) && !isFixed(state.level, bx, by)) || (isDoor(terrain) && terrain !== 'doorway')) {
+        setTerrain(state.level, bx, by, broken);
+        events.push({ type: 'terrainChanged', x: bx, y: by, from: terrain, to: broken });
       }
       const caught = actorAt(state, bx, by);
       if (caught == null || caught === player) continue;
@@ -780,42 +909,140 @@ const act = (state: GameState, player: Actor, command: Command, events: GameEven
     return 1;
   }
 
+  if (command.type === 'search') {
+    // Every hidden thing on the eight tiles around has its own chance of being found.
+    const { wisdom } = state.growth.attributes;
+    const keen = Math.min(2, Math.max(0.5, 1 + (wisdom - 10) / 10));
+    let found = 0;
+    strides.forEach((dy) => strides.forEach((dx) => {
+      const x = player.x + dx;
+      const y = player.y + dy;
+      const terrain = terrainAt(state.level, x, y);
+      const trap = trapAt(state.level, x, y);
+      if ((terrain === 'hiddenDoor' || terrain === 'hiddenPassage') && nextRandom(state.streams.play) < findOdds.way * keen) {
+        alter(state, x, y, terrain === 'hiddenDoor' ? 'doorClosed' : 'floor', events);
+        events.push({ type: 'found', what: terrain === 'hiddenDoor' ? 'door' : 'passage', x, y });
+        found += 1;
+      }
+      if (trap != null && !trap.found && nextRandom(state.streams.play) < findOdds.trap * keen) {
+        trap.found = true;
+        events.push({ type: 'found', what: 'trap', x, y, trap: trap.kind });
+        found += 1;
+      }
+    }));
+    if (found === 0) events.push({ type: 'searched' });
+    else exercise(state, player, 'wisdom', events);
+    return 1;
+  }
+
+  if (command.type === 'kick' || command.type === 'close' || command.type === 'untrap') {
+    if (command.dx === 0 && command.dy === 0) return 0;
+    const x = player.x + command.dx;
+    const y = player.y + command.dy;
+    const terrain = terrainAt(state.level, x, y);
+
+    if (command.type === 'kick') {
+      if (!isShut(terrain)) {
+        events.push({ type: 'refused', reason: 'noDoor' });
+        return 0;
+      }
+      const chance = kickChance + (state.growth.attributes.strength - 10) * 0.03;
+      const broke = nextRandom(state.streams.play) < Math.min(0.8, Math.max(0.1, chance));
+      events.push({ type: 'kicked', x, y, broke });
+      makeNoise(state, x, y, loudness.fight, events);
+      exercise(state, player, 'strength', events);
+      if (broke) alter(state, x, y, 'doorway', events);
+      return 1;
+    }
+
+    if (command.type === 'close') {
+      if (terrain !== 'doorOpen') {
+        events.push({ type: 'refused', reason: 'noDoor' });
+        return 0;
+      }
+      if (actorAt(state, x, y) != null || state.items.some((item) => item.x === x && item.y === y)) {
+        events.push({ type: 'refused', reason: 'doorInUse' });
+        return 0;
+      }
+      alter(state, x, y, 'doorClosed', events);
+      return 1;
+    }
+
+    const trap = trapAt(state.level, x, y);
+    if (trap == null || !trap.found) {
+      events.push({ type: 'refused', reason: 'noTrap' });
+      return 0;
+    }
+    const trapKind: TrapKind = trapKinds[trap.kind];
+    if (trapKind.disarms !== true) {
+      events.push({ type: 'refused', reason: 'cantDisarm' });
+      return 0;
+    }
+    const chance = disarmChance + (state.growth.attributes.dexterity - 10) * 0.04;
+    const failed = nextRandom(state.streams.play) >= Math.min(0.9, Math.max(0.1, chance));
+    events.push({ type: 'disarmed', trap: trap.kind, x, y, failed });
+    exercise(state, player, 'dexterity', events);
+    if (!failed) state.level.traps = state.level.traps.filter((other) => other !== trap);
+    // A fumble may set it off, and it is the one fumbling that it catches.
+    else if (randomInt(state.streams.play, 0, fumbleOdds) === 0) spring(state, player, trap, events);
+    return 1;
+  }
+
   if (command.type === 'move' || command.type === 'dig') {
     if (command.dx === 0 && command.dy === 0) return 0;
     const x = player.x + command.dx;
     const y = player.y + command.dy;
+    const terrain = terrainAt(state.level, x, y);
 
     if (command.type === 'move') {
+      // Nothing is done through a doorway at a slant: not a step, and not a blow.
+      if (!isSolid(terrain) && !canStride(state.level, player.x, player.y, x, y)) {
+        events.push({ type: 'refused', reason: 'slant' });
+        return 0;
+      }
       const other = actorAt(state, x, y);
       if (other != null) {
         attack(state, player, other, events);
         return 1;
       }
-      if (terrainAt(state.level, x, y) === 'wall') {
+      if (isSolid(terrain)) {
         events.push({ type: 'blocked', actorId: player.id, x, y });
         return 0;
       }
-      walk(state, player, x, y, events);
+      if (terrain === 'doorLocked') {
+        events.push({ type: 'locked', x, y });
+        return 0;
+      }
+      // Someone a trap has hold of can fight, but goes nowhere until they are free.
+      if (player.held != null) {
+        strain(player, events);
+        return 1;
+      }
+      // Walking into a shut door opens it.
+      if (terrain === 'doorClosed') {
+        alter(state, x, y, 'doorOpen', events);
+        makeQuietNoise(state, player, loudness.handle, events);
+        return 1;
+      }
+      tread(state, player, x, y, events);
       refreshSight(state);
       events.push({ type: 'sightChanged' });
       makeQuietNoise(state, player, loudness.step, events);
       return 1;
     }
 
-    if (terrainAt(state.level, x, y) !== 'wall') return 0;
+    if (!isSolid(terrain) && !isShut(terrain)) return 0;
     if (!state.inventory.some((item) => itemKinds[item.kind].class === 'tool')) {
       events.push({ type: 'refused', reason: 'noTool' });
       return 0;
     }
     makeNoise(state, player.x, player.y, loudness.dig, events);
-    if (isFixed(state.level, x, y)) {
+    if (isSolid(terrain) && isFixed(state.level, x, y)) {
       events.push({ type: 'resisted', x, y });
       return digActions;
     }
-    setTerrain(state.level, x, y, 'floor');
-    events.push({ type: 'terrainChanged', x, y, from: 'wall', to: 'floor' });
-    refreshSight(state);
-    events.push({ type: 'sightChanged' });
+    // A wall is broken through, and so is a door, leaving its frame.
+    alter(state, x, y, isShut(terrain) ? 'doorway' : 'floor', events);
     return digActions;
   }
 
@@ -883,6 +1110,18 @@ const act = (state: GameState, player: Actor, command: Command, events: GameEven
 /** A creature gives up on a sound it would have to go further than this to reach. */
 const searchReach = 40;
 
+// What a shut door is to a creature finding its way: a turn to open for one
+// that can, a little longer to break down for one strong enough to, and a
+// wall to the rest.
+const wayFor = (creature: Actor): DoorCost => {
+  const kind = creatureKind(creature.form ?? creature.kind);
+  return (door) => {
+    if (kind?.opens !== true) return -1;
+    if (door === 'doorLocked') return kind.breaks === true ? 2 : -1;
+    return 1;
+  };
+};
+
 /** The commands that handle a thing, which makes a little noise. */
 const handling: ReadonlySet<Command['type']> = new Set(['pickUp', 'drop', 'drink', 'read', 'wield', 'wear', 'takeOff']);
 
@@ -892,7 +1131,8 @@ const handling: ReadonlySet<Command['type']> = new Set(['pickUp', 'drop', 'drink
 const approach = (
   state: GameState, creature: Actor, to: { x: number; y: number }, reach: number, stop: number, events: GameEvent[],
 ) => {
-  const steps = stepsFrom(state.level, to.x, to.y, reach, creature);
+  const way = wayFor(creature);
+  const steps = stepsFrom(state.level, to.x, to.y, reach, creature, way);
   const here = steps[tileIndex(state.level, creature.x, creature.y)] ?? -1;
   if (here <= stop) return false;
   let nearest: { x: number; y: number; left: number } | undefined;
@@ -900,10 +1140,24 @@ const approach = (
     const x = creature.x + dx;
     const y = creature.y + dy;
     const left = steps[tileIndex(state.level, x, y)] ?? -1;
-    if (left < 0 || left >= here || !canStand(state, x, y)) return;
+    const terrain = terrainAt(state.level, x, y);
+    const door = isShut(terrain) && way(terrain) >= 0 && actorAt(state, x, y) == null;
+    if (left < 0 || left >= here || !canStride(state.level, creature.x, creature.y, x, y)) return;
+    if (!door && !canStand(state, x, y)) return;
     if (nearest == null || left < nearest.left) nearest = { x, y, left };
   }));
-  if (nearest != null) walk(state, creature, nearest.x, nearest.y, events);
+  if (nearest == null) return true;
+  const { x, y } = nearest;
+  const terrain = terrainAt(state.level, x, y);
+  if (terrain === 'doorClosed') {
+    alter(state, x, y, 'doorOpen', events);
+  } else if (terrain === 'doorLocked') {
+    // What is strong enough does not trouble with a lock.
+    makeNoise(state, x, y, loudness.fight, events);
+    alter(state, x, y, 'doorway', events);
+  } else {
+    tread(state, creature, x, y, events);
+  }
   return true;
 };
 
@@ -932,7 +1186,7 @@ const forage = (state: GameState, creature: Actor, likes: readonly string[], eve
     likes.includes(itemKinds[item.kind].class) &&
     Math.max(Math.abs(item.x - creature.x), Math.abs(item.y - creature.y)) <= takeReach);
   if (near.length === 0) return false;
-  const steps = stepsFrom(state.level, creature.x, creature.y, takeReach);
+  const steps = stepsFrom(state.level, creature.x, creature.y, takeReach, undefined, wayFor(creature));
   let nearest: { item: Item; away: number } | undefined;
   near.forEach((item) => {
     const away = steps[tileIndex(state.level, item.x, item.y)] ?? -1;
@@ -963,8 +1217,16 @@ const takeTurn = (state: GameState, creature: Actor, player: Actor, events: Game
   // What it can see, it need not listen for: it will go to where it last saw them.
   if (sees) creature.heard = { x: player.x, y: player.y };
 
+  const inReach = distance <= 1 && canStride(state.level, creature.x, creature.y, player.x, player.y);
+  // One a trap has hold of can fight what comes to it, and otherwise strains to get free.
+  if (creature.held != null) {
+    if (sees && inReach) attack(state, creature, player, events);
+    else strain(creature, events);
+    return;
+  }
+
   if (sees && !astray) {
-    if (distance <= 1) {
+    if (inReach) {
       attack(state, creature, player, events);
       return;
     }
@@ -973,11 +1235,11 @@ const takeTurn = (state: GameState, creature: Actor, player: Actor, events: Game
     strides.forEach((dy) => strides.forEach((dx) => {
       const x = creature.x + dx;
       const y = creature.y + dy;
-      if ((dx === 0 && dy === 0) || !canStand(state, x, y)) return;
+      if ((dx === 0 && dy === 0) || !canStep(state, creature, x, y)) return;
       const score = Math.max(Math.abs(player.x - x), Math.abs(player.y - y)) * 2 + (dx !== 0 && dy !== 0 ? 1 : 0);
       if (best == null || score < best.score) best = { x, y, score };
     }));
-    if (best != null && best.score < distance * 2 + 2) walk(state, creature, best.x, best.y, events);
+    if (best != null && best.score < distance * 2 + 2) tread(state, creature, best.x, best.y, events);
     return;
   }
 
@@ -995,7 +1257,7 @@ const takeTurn = (state: GameState, creature: Actor, player: Actor, events: Game
   // Unaware, out of sight, or astray: it drifts a step at random half the
   // time. A creature keeping still stays where it is.
   if (!roused || nextRandom(rng) < 0.5) return;
-  drift(state, creature, events);
+  drift(state, creature, events, tread);
 };
 
 // Now and then something new comes to the level, out of the player's sight

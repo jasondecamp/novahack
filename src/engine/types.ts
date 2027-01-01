@@ -1,8 +1,17 @@
 import type { AttributeName, Attributes, Character, SkillId, TraitId } from './character';
 import type { CarriedItem, InkEffect, Item, ItemId, Lore, PageEffect } from './items';
 import type { RngState } from './rng';
+import type { Trap, TrapId } from './traps';
 
-export type Terrain = 'floor' | 'wall' | 'stairsDown' | 'stairsUp';
+/**
+ * What a tile is. A `doorway` has no door in it, or a broken one. A hidden
+ * door or passage is wall to everything, sight and sound included, until a
+ * search finds it.
+ */
+export type Terrain =
+  | 'floor' | 'wall' | 'stairsDown' | 'stairsUp'
+  | 'doorway' | 'doorOpen' | 'doorClosed' | 'doorLocked'
+  | 'hiddenDoor' | 'hiddenPassage';
 
 /**
  * One level of the dungeon. Each array is row by row, `width` tiles to a row.
@@ -18,6 +27,8 @@ export type Level = {
   visible: boolean[];
   /** The tiles the player has ever seen, which they remember. */
   seen: boolean[];
+  /** The traps on it, found and not. */
+  traps: Trap[];
   /** Nothing new comes to this level while the player is on it. A level drawn by hand is like this. */
   closed?: boolean;
 };
@@ -46,6 +57,8 @@ export type Actor = {
   heard?: { x: number; y: number };
   /** The kind of creature a shapeshifter is fighting as, when it has taken another's shape. Its glyph is that kind's. */
   form?: string;
+  /** How many more turns a trap has hold of it: it can fight, but not move from where it is. */
+  held?: number;
   /** What a creature has picked up. It fights with the best of it, and leaves it all where it dies. */
   carrying?: Item[];
 };
@@ -112,6 +125,8 @@ export type GameState = {
   effects: { quickUntil: number; slowUntil: number };
   /** The levels the player has left, by depth. Nothing on them moves until the player returns. */
   floors: Record<number, Floor>;
+  /** The creatures that have fallen to a level while the player was not on it, by depth. They are there when the player next is. */
+  fallen: Record<number, Actor[]>;
   playerId: number;
   nextActorId: number;
   nextItemId: number;
@@ -125,7 +140,7 @@ export type GameState = {
   cheated: boolean;
   /**
    * Set when the run has ended: in death, with the kind of creature that did
-   * it; in getting out with the glyph; or in the player giving it up.
+   * it, or of trap; in getting out with the glyph; or in the player giving it up.
    */
   over?: { outcome: 'died'; killedBy: string } | { outcome: 'won' } | { outcome: 'abandoned' };
 };
@@ -138,6 +153,14 @@ export type Command =
   | { type: 'move'; dx: Step; dy: Step }
   | { type: 'dig'; dx: Step; dy: Step }
   | { type: 'pickUp' }
+  /** Look over the eight tiles around for what is hidden. */
+  | { type: 'search' }
+  /** Kick a door in. */
+  | { type: 'kick'; dx: Step; dy: Step }
+  /** Shut an open door. */
+  | { type: 'close'; dx: Step; dy: Step }
+  /** Take apart a trap that has been found. */
+  | { type: 'untrap'; dx: Step; dy: Step }
   /** The item commands name what they act on by its id. */
   | { type: 'drop'; item: number }
   | { type: 'drink'; item: number }
@@ -213,13 +236,31 @@ export type GameEvent =
   | { type: 'levelRevealed' }
   /** The player was moved without walking: `moved` says where from and to. */
   | { type: 'whisked' }
+  /** Someone stepped on a trap. `damage` is what it did to them, if it hurts. */
+  | { type: 'sprung'; actorId: number; kind: string; trap: TrapId; x: number; y: number; damage: number }
+  /** The player stepped over a trap they knew of without setting it off. */
+  | { type: 'avoided'; trap: TrapId; x: number; y: number }
+  /** Someone a trap has hold of strained against it, and is `freed` or isn't. */
+  | { type: 'held'; actorId: number; kind: string; freed: boolean }
+  /** A search turned something up: a trap, or a door or passage that had looked like wall. */
+  | { type: 'found'; what: 'trap' | 'door' | 'passage'; x: number; y: number; trap?: TrapId }
+  /** A search turned nothing up. */
+  | { type: 'searched' }
+  /** The player tried a door that is locked. */
+  | { type: 'locked'; x: number; y: number }
+  /** A door was kicked, and `broke` or held. */
+  | { type: 'kicked'; x: number; y: number; broke: boolean }
+  /** A trap was taken apart, or the attempt `failed`. */
+  | { type: 'disarmed'; trap: TrapId; x: number; y: number; failed: boolean }
   /** A command that could not be carried out, and why. */
   | {
     type: 'refused';
-    reason: 'nothingHere' | 'handsFull' | 'notCarried' | 'wrongKind' | 'noTool' | 'notWorn' | 'notReady' | 'noPoints';
+    reason:
+      | 'nothingHere' | 'handsFull' | 'notCarried' | 'wrongKind' | 'noTool' | 'notWorn' | 'notReady' | 'noPoints'
+      | 'slant' | 'noDoor' | 'doorInUse' | 'noTrap' | 'cantDisarm';
   }
   /** The player arrived on another level, which replaces the one in view. */
-  | { type: 'arrived'; depth: number; from: 'above' | 'below' }
+  | { type: 'arrived'; depth: number; from: 'above' | 'below'; fell?: boolean }
   /** The player asked for stairs that are not underfoot. */
   | { type: 'noStairs'; direction: 'up' | 'down' }
   /** The player tried to leave the dungeon, which can't be done yet. */

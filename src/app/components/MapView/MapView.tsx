@@ -12,7 +12,7 @@ import { inspectTile } from '../../inspect';
 import type { Inspection } from '../../inspect';
 import { verbApplies, verbNothing, verbQuestion } from '../../itemVerbs';
 import type { Pending } from '../../itemVerbs';
-import { commandFor, commandIdForKey, directionOf, isItemVerb, keyOf } from '../../keyMap';
+import { commandFor, commandIdForKey, directionOf, isAimed, isItemVerb, keyOf } from '../../keyMap';
 import type { ItemVerb, KeyMap } from '../../keyMap';
 import { roles } from '../../../engine';
 import type { RoleId } from '../../../engine';
@@ -121,7 +121,7 @@ export const MapView = ({ keyMap, display, pending, onPending, onVerb, onInspect
       onPending(null);
       if (direction == null) return;
       if (waiting.use === 'blast') store.dispatch({ type: 'blast', item: waiting.item, ...direction });
-      else store.dispatch({ type: 'dig', ...direction });
+      else store.dispatch({ type: waiting.use, ...direction });
     } else if (direction != null) {
       const { width, height } = store.getState().level;
       lookAt(
@@ -147,6 +147,7 @@ export const MapView = ({ keyMap, display, pending, onPending, onVerb, onInspect
     if (command != null) store.dispatch(command);
     else if (id === 'zoomIn') css3d.current?.zoomBy(1);
     else if (id === 'zoomOut') css3d.current?.zoomBy(-1);
+    else if (isAimed(id)) onPending({ type: 'direction', use: id });
     else if (id === 'look') {
       const player = store.getState().actors.find((actor) => actor.id === store.getState().playerId);
       if (player != null) lookAt(player.x, player.y);

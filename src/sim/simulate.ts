@@ -1,4 +1,4 @@
-import { createGame, creatureKind, holdsGlyph, step } from '../engine';
+import { createGame, creatureKind, holdsGlyph, step, trapKind } from '../engine';
 import type { Character, Command, GameState } from '../engine';
 import { createBot } from './bot';
 
@@ -76,7 +76,7 @@ export const summarise = (results: readonly RunResult[]): Summary => {
   results.forEach((result) => {
     if (result.outcome !== 'died') return;
     deathsByDepth[result.depth] = (deathsByDepth[result.depth] ?? 0) + 1;
-    const name = creatureKind(result.killedBy ?? '')?.name ?? 'something';
+    const name = creatureKind(result.killedBy ?? '')?.name ?? trapKind(result.killedBy ?? '')?.name ?? 'something';
     killers.set(name, (killers.get(name) ?? 0) + 1);
   });
   const count = (outcome: RunResult['outcome']) => results.filter((result) => result.outcome === outcome).length;

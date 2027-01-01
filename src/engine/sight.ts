@@ -1,4 +1,4 @@
-import { inBounds, terrainAt } from './level';
+import { blocksWay, inBounds, terrainAt } from './level';
 import type { Level } from './types';
 
 /** How far the player sees, in tiles. */
@@ -15,8 +15,8 @@ const quadrants = [
 
 /**
  * Works out what can be seen from a tile and records it on the level:
- * `visible` is replaced, and everything visible joins `seen`. Walls block
- * sight and are themselves seen.
+ * `visible` is replaced, and everything visible joins `seen`. Walls and shut
+ * doors block sight and are themselves seen.
  *
  * This is symmetric shadowcasting: between two open tiles, each sees the
  * other or neither does, so nothing can watch the player from where the
@@ -44,7 +44,7 @@ export const lookFrom = (level: Level, originX: number, originY: number, radius 
         const [dx = 0, dy = 0] = toLevel(depth, column);
         const x = originX + dx;
         const y = originY + dy;
-        const isWall = terrainAt(level, x, y) === 'wall';
+        const isWall = blocksWay(terrainAt(level, x, y));
         const inReach = dx * dx + dy * dy <= radius * radius;
         const isCentred = column >= depth * rowStart && column <= depth * end;
         if (inReach && (isWall || isCentred)) reveal(x, y);

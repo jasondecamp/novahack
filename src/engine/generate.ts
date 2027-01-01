@@ -1,6 +1,8 @@
-import { createLevel, setTerrain } from './level';
+import { createLevel, inBounds, isDoor, isSolid, setTerrain, terrainAt, tileIndex, trapAt } from './level';
 import { createStream, randomInt } from './rng';
-import type { Level } from './types';
+import { trapIds, trapKinds } from './traps';
+import type { TrapKind } from './traps';
+import type { Level, Terrain } from './types';
 
 type Room = { left: number; top: number; width: number; height: number };
 
@@ -12,6 +14,8 @@ export type GeneratedLevel = {
   /** A tile in the room furthest from them: the stairs down, where there are any. */
   farX: number;
   farY: number;
+  /** The closets that hold things: one tile each, off a room, for whoever stocks the level. */
+  closets: { x: number; y: number }[];
 };
 
 const smallest = { width: 80, height: 20 };
@@ -38,6 +42,25 @@ export const lastDepth = 8;
 const deadEndOdds = 3;
 
 /**
+ * What stands where a corridor meets a room, after NetHack. Two doorways in
+ * three are empty. Of the doors, one in five stands open, and of the rest
+ * one in six is locked. From the third level down, one doorway in eight is
+ * hidden, and one corridor tile in a hundred.
+ */
+const doorOdds = { door: 3, open: 5, locked: 6, hidden: 8, hiddenPassage: 100 } as const;
+/** The first level with anything hidden on it. */
+const hiddenFrom = 3;
+/** A room gets a trap one time in this many, and then another on the same odds, until a roll fails. */
+const trapOdds = 8;
+/**
+ * A room has a closet one time in `room`. Six closets in seven have a door,
+ * and from the third level down four of those five doors are hidden
+ * (NetHack's figures). One closet in `trapDoor` holds a trap door and
+ * nothing else.
+ */
+const closetOdds = { room: 3, door: 7, hidden: 5, trapDoor: 4 } as const;
+
+/**
  * Builds a level of rooms joined by corridors, after the way NetHack lays
  * its levels out. Each room is joined to the next one along, which is what
  * makes every open tile reachable. Then more corridors are dug between rooms
@@ -47,6 +70,11 @@ const deadEndOdds = 3;
  * on the way, so no two look alike. The stairs up and the stairs down are in
  * two different rooms, each taken at random: where one flight is says
  * nothing about where the other will be.
+ *
+ * Doors stand where a corridor meets a room, some of them shut, locked, or
+ * hidden. As in NetHack, the only way on may be a hidden one, to be searched
+ * for.
+ * Rooms have traps, and closets: a single tile off the top or bottom wall.
  *
  * The layout follows from the seed and the depth alone, so it is the same
  * level whoever plays it and however they got there.
@@ -112,6 +140,7 @@ export const generateLevel = (seed: number, depth: number): GeneratedLevel => {
     const previous = rooms[index - 1];
     if (previous != null) join(previous, room, false);
   });
+
   const extras = rooms.length > 2 ? 2 + randomInt(rng, 0, Math.ceil(rooms.length / 3) + 1) : 0;
   for (let extra = 0; extra < extras; extra += 1) {
     const a = randomInt(rng, 0, rooms.length);
@@ -133,5 +162,74 @@ export const generateLevel = (seed: number, depth: number): GeneratedLevel => {
   if (depth !== lastDepth) setTerrain(level, far.x, far.y, 'stairsDown');
   setTerrain(level, start.x, start.y, 'stairsUp');
 
-  return { level, startX: start.x, startY: start.y, farX: far.x, farY: far.y };
+  const inRoom = level.terrain.map(() => false);
+  rooms.forEach((room) => {
+    for (let y = room.top; y < room.top + room.height; y += 1) {
+      for (let x = room.left; x < room.left + room.width; x += 1) inRoom[tileIndex(level, x, y)] = true;
+    }
+  });
+  const solid = (x: number, y: number) => isSolid(terrainAt(level, x, y));
+  const roll = (odds: number) => randomInt(rng, 0, odds) === 0;
+  const hides = depth >= hiddenFrom;
+
+  // A tile of corridor with wall on both sides and open ground at both ends:
+  // the only kind a door, or a hidden stretch, can stand in.
+  const narrow = (x: number, y: number) =>
+    (solid(x - 1, y) && solid(x + 1, y) && !solid(x, y - 1) && !solid(x, y + 1)) ||
+    (solid(x, y - 1) && solid(x, y + 1) && !solid(x - 1, y) && !solid(x + 1, y));
+  const besideDoor = (x: number, y: number) =>
+    [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx = 0, dy = 0]) => isDoor(terrainAt(level, x + dx, y + dy)));
+  const besideRoom = (x: number, y: number) =>
+    [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx = 0, dy = 0]) => inRoom[tileIndex(level, x + dx, y + dy)] === true);
+
+  for (let y = 1; y < height - 1; y += 1) {
+    for (let x = 1; x < width - 1; x += 1) {
+      const index = tileIndex(level, x, y);
+      if (level.terrain[index] !== 'floor' || inRoom[index] === true || !narrow(x, y) || besideDoor(x, y)) continue;
+      if (!besideRoom(x, y)) {
+        if (hides && roll(doorOdds.hiddenPassage)) setTerrain(level, x, y, 'hiddenPassage');
+        continue;
+      }
+      let door: Terrain = 'doorway';
+      if (hides && roll(doorOdds.hidden)) door = 'hiddenDoor';
+      else if (roll(doorOdds.door)) door = roll(doorOdds.open) ? 'doorOpen' : roll(doorOdds.locked) ? 'doorLocked' : 'doorClosed';
+      setTerrain(level, x, y, door);
+    }
+  }
+
+  // Traps, in rooms. The level with nothing below it has no trap doors.
+  const kinds = trapIds.filter((id) => {
+    const kind: TrapKind = trapKinds[id];
+    return kind.minDepth <= depth && !(kind.sends === 'fall' && depth === lastDepth);
+  });
+  rooms.forEach((room) => {
+    while (roll(trapOdds)) {
+      const { x, y } = within(room);
+      const kind = kinds[randomInt(rng, 0, kinds.length)];
+      if (kind != null && terrainAt(level, x, y) === 'floor' && trapAt(level, x, y) == null) {
+        level.traps.push({ kind, x, y, found: false });
+      }
+    }
+  });
+
+  // Closets: one tile beyond the top or bottom wall of a room, with rock all round it.
+  const closets: { x: number; y: number }[] = [];
+  rooms.forEach((room) => {
+    if (!roll(closetOdds.room)) return;
+    const above = roll(2);
+    const x = randomInt(rng, room.left, room.left + room.width);
+    const doorY = above ? room.top - 1 : room.top + room.height;
+    const y = above ? doorY - 1 : doorY + 1;
+    const beyond = above ? y - 1 : y + 1;
+    const rock = [[x - 1, doorY], [x, doorY], [x + 1, doorY], [x - 1, y], [x, y], [x + 1, y], [x - 1, beyond], [x, beyond], [x + 1, beyond]];
+    if (y < 1 || y > height - 2 || !rock.every(([rx = 0, ry = 0]) => inBounds(level, rx, ry) && terrainAt(level, rx, ry) === 'wall')) return;
+    setTerrain(level, x, y, 'floor');
+    let door: Terrain = 'doorway';
+    if (!roll(closetOdds.door)) door = hides && !roll(closetOdds.hidden) ? 'hiddenDoor' : 'doorClosed';
+    setTerrain(level, x, doorY, door);
+    if (depth !== lastDepth && roll(closetOdds.trapDoor)) level.traps.push({ kind: 'trapDoor', x, y, found: false });
+    else closets.push({ x, y });
+  });
+
+  return { level, startX: start.x, startY: start.y, farX: far.x, farY: far.y, closets };
 };

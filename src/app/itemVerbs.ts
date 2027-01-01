@@ -47,9 +47,10 @@ export const verbNothing: Record<ItemVerb, string> = {
 
 /**
  * What the map is waiting to be told, when a command needs more than one key:
- * which item a verb is for, which way to use a tool, or where to look.
+ * which item a verb is for, which way to use a tool or to kick, or where to look.
  */
 export type Pending =
   | { type: 'item'; verb: ItemVerb }
   | { type: 'direction'; item: number; use: 'dig' | 'blast' }
+  | { type: 'direction'; use: 'kick' | 'close' | 'untrap' }
   | { type: 'look'; x: number; y: number };

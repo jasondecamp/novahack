@@ -3,6 +3,7 @@ import { playCommands } from '../test/playCommands';
 import { giveItem, placeItem, testRoom, withLevel } from '../test/withLevel';
 import { defaultCharacter, roles } from './character';
 import { createGame, getPlayer, step as stepAloud } from './game';
+import { generateLevel } from './generate';
 import { describeItem, inkColours, itemColour, itemIds, itemKinds, itemLetters, pageHeadings, tierName } from './items';
 import { isSeen, terrainAt } from './level';
 import { createLore, itemCount, stockLevel } from './stock';
@@ -69,10 +70,14 @@ describe('the look of things', () => {
 describe('stockLevel', () => {
   it('lays the same things on a level from the same seed and depth, all on open floor', () => {
     const state = createGame({ seed: 9 });
-    const items = stockLevel(9, 1, state.level, 1, roles.vanguard.favours);
-    expect(items).toEqual(stockLevel(9, 1, state.level, 1, roles.vanguard.favours));
+    const { closets } = generateLevel(9, 1);
+    const items = stockLevel(9, 1, state.level, 1, roles.vanguard.favours, closets);
+    expect(items).toEqual(stockLevel(9, 1, state.level, 1, roles.vanguard.favours, closets));
     expect(items).toEqual(state.items);
-    expect(items).toHaveLength(itemCount(1));
+    // Each closet holds one thing or two, over and above what lies about.
+    expect(items.length).toBeGreaterThanOrEqual(itemCount(1) + closets.length);
+    expect(items.length).toBeLessThanOrEqual(itemCount(1) + closets.length * 2);
+    expect(stockLevel(9, 1, state.level, 1, roles.vanguard.favours)).toHaveLength(itemCount(1));
     items.forEach((item) => expect(terrainAt(state.level, item.x, item.y)).toBe('floor'));
     expect(items.map((item) => item.id)).toEqual(items.map((_, index) => 1 + index));
   });

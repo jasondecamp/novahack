@@ -23,7 +23,7 @@ describe('keyOf', () => {
 
 describe('the key maps', () => {
   it('give every command a label and an engine command', () => {
-    expect(commandIds).toHaveLength(31);
+    expect(commandIds).toHaveLength(35);
     expect(directionOf('moveSouthWest')).toEqual({ dx: -1, dy: 1 });
     expect(directionOf('digSouthWest')).toBeUndefined();
     expect(commandFor('look')).toBeUndefined();
@@ -74,9 +74,9 @@ describe('the key maps', () => {
 describe('rebinding', () => {
   it('adds a key to a command and leaves the original map alone', () => {
     const original = defaultKeyMap();
-    const next = bindKey(original, 'wait', 'KeyS');
-    expect(commandIdForKey(next, 'KeyS')).toBe('wait');
-    expect(commandIdForKey(original, 'KeyS')).toBeUndefined();
+    const next = bindKey(original, 'wait', 'KeyZ');
+    expect(commandIdForKey(next, 'KeyZ')).toBe('wait');
+    expect(commandIdForKey(original, 'KeyZ')).toBeUndefined();
   });
 
   it('takes a key from the command that had it', () => {

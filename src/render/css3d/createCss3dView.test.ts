@@ -124,6 +124,30 @@ describe('createCss3dView', () => {
     expect(container.querySelectorAll('.nh-player')).toHaveLength(1);
   });
 
+  it('stands a door in its doorway as two leaves, and draws them back when it opens', () => {
+    const state = withLevel(createGame({ seed: 1 }), ['#########', '#...+..,#', "#...#..'#", '#########'], 3, 1);
+    const container = document.createElement('div');
+    const view = createCss3dView(container);
+    view.draw(state);
+    // The shut door in sight has a doorway of its own; the empty doorway has nothing in it.
+    const doorways = () => [...container.querySelectorAll<HTMLElement>('.nh-doorway')];
+    expect(doorways()).toHaveLength(1);
+    const leaves = () => [...(doorways()[0]?.querySelectorAll<HTMLElement>('.nh-leaf') ?? [])];
+    expect(leaves()).toHaveLength(2);
+    expect(container.querySelector('.nh-plane .nh-sill-along')).not.toBeNull();
+    const [leaf] = leaves();
+    const shut = leaves().map((leaf) => leaf.style.transform);
+    expect(shut[0]).toContain('scaleY(1)');
+
+    view.apply(state, step(state, { type: 'move', dx: 1, dy: 0 }));
+    expect(doorways()[0]?.classList.contains('nh-open')).toBe(true);
+    expect(leaves()[0]?.style.transform).not.toBe(shut[0]);
+    expect(leaves()[0]?.style.transform).toContain('scaleY(0)');
+    // The same elements, so that the change can be animated; and the open door beyond is now in sight.
+    expect(leaves()[0]).toBe(leaf);
+    expect(doorways()).toHaveLength(2);
+  });
+
   it('floats a thing over its tile, hides it under whoever stands there, and redraws the whole level when it is revealed at once', () => {
     const { state, container, view } = start(2, 1);
     placeItem(state, 'inkOfMending', 3, 1);
