@@ -32,6 +32,18 @@
   font-size: tokens.$font-size-s;
 }
 
+.seed {
+  display: flex;
+  gap: tokens.$space-s;
+  margin: 0;
+  color: tokens.$color-ink-muted;
+  font-family: tokens.$font-map;
+
+  dd {
+    margin: 0;
+  }
+}
+
 .side {
   display: flex;
   flex-direction: column;

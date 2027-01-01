@@ -142,6 +142,11 @@ export const App = ({ game, seed, depth, random }: AppProps) => {
             <div className={styles.toolbar}>
               <Display settings={display} onChange={setDisplay} />
               <EndRun onEnd={endRun} />
+              {/* The seed is for replaying a run, not for playing it, so it keeps out of the way here. */}
+              <dl className={styles.seed}>
+                <dt>Seed</dt>
+                <dd>{store.getSnapshot().seed}</dd>
+              </dl>
             </div>
             <p className={styles.help}>
               Click the map to play. Walk into a creature to attack it. Pick things up with the comma, and see
