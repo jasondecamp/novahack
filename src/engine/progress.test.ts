@@ -4,6 +4,7 @@ import { addCreature, giveItem, testRoom, withLevel } from '../test/withLevel';
 import { defaultCharacter } from './character';
 import { createGame, fighting, getPlayer, holdsGlyph, step } from './game';
 import { generateLevel, lastDepth } from './generate';
+import { throwRange } from './items';
 import { isVisible, terrainAt } from './level';
 import { creatureCount } from './populate';
 import type { Command, GameEvent, GameState } from './types';
@@ -171,30 +172,103 @@ describe('stealth', () => {
 });
 
 describe('blasting charges', () => {
-  it('are thrown two paces, break the walls around where they land, and hurt whoever is there', () => {
+  it('fly until a wall stops them, break the walls around where they burst, and hurt whoever is there', () => {
     const state = inRoom(4, 4);
     const charge = giveItem(state, 'blastingCharge');
     // The pillar fills columns 6 and 7 of rows 3 and 4; something stands just past it.
     const rat = addCreature(state, 'hollowRat', 6, 5);
-    const events = step(state, { type: 'blast', item: charge.id, dx: 1, dy: 0 });
-    expect(events[0]).toEqual({ type: 'blasted', x: 6, y: 4, radius: 1 });
-    expect(events.filter((event) => event.type === 'terrainChanged')).toHaveLength(4);
-    [[6, 3], [7, 3], [6, 4], [7, 4]].forEach(([x = 0, y = 0]) => expect(terrainAt(state.level, x, y)).toBe('floor'));
+    const events = step(state, { type: 'throw', item: charge.id, dx: 1, dy: 0 });
+    expect(events[0]).toMatchObject({ type: 'thrown', fromX: 4, fromY: 4, toX: 5, toY: 4 });
+    expect(events[1]).toEqual({ type: 'blasted', x: 5, y: 4, radius: 1 });
+    expect(events.filter((event) => event.type === 'terrainChanged')).toHaveLength(2);
+    [[6, 3], [6, 4]].forEach(([x = 0, y = 0]) => expect(terrainAt(state.level, x, y)).toBe('floor'));
     expect(state.actors).not.toContain(rat);
     expect(state.kills).toBe(1);
     expect(state.inventory).toEqual([]);
     expect(state.time).toBe(100);
-    expect(getPlayer(state).hp).toBe(24);
+    // The thrower is as near the burst as the rat was, and is caught in it too.
+    expect(getPlayer(state).hp).toBeLessThanOrEqual(24 - 8);
+    expect(getPlayer(state).hp).toBeGreaterThanOrEqual(24 - 14);
+  });
+
+  it('stop at the first creature in the way, and otherwise go as far as a throw goes', () => {
+    const state = inRoom(2, 1);
+    getPlayer(state).hp = 999;
+    const far = giveItem(state, 'blastingCharge');
+    expect(step(state, { type: 'throw', item: far.id, dx: 1, dy: 0 })).toContainEqual({ type: 'blasted', x: 7, y: 1, radius: 1 });
+    const near = giveItem(state, 'blastingCharge');
+    const rat = addCreature(state, 'hollowRat', 5, 1);
+    expect(step(state, { type: 'throw', item: near.id, dx: 1, dy: 0 })).toContainEqual({ type: 'blasted', x: 5, y: 1, radius: 1 });
+    expect(state.actors).not.toContain(rat);
+  });
+
+  it('can be the death of whoever throws one too near', () => {
+    const state = inRoom(1, 1);
+    getPlayer(state).hp = 5;
+    const charge = giveItem(state, 'blastingCharge');
+    step(state, { type: 'throw', item: charge.id, dx: -1, dy: 0 });
+    expect(state.over).toEqual({ outcome: 'died', killedBy: 'blastingCharge' });
   });
 
   it('cannot break the edge of the level, and need a direction', () => {
     const state = inRoom(1, 1);
     const charge = giveItem(state, 'blastingCharge');
-    expect(step(state, { type: 'blast', item: charge.id, dx: 0, dy: 0 })).toEqual([{ type: 'refused', reason: 'wrongKind' }]);
-    step(state, { type: 'blast', item: charge.id, dx: -1, dy: 0 });
+    expect(step(state, { type: 'throw', item: charge.id, dx: 0, dy: 0 })).toEqual([{ type: 'refused', reason: 'wrongKind' }]);
+    step(state, { type: 'throw', item: charge.id, dx: -1, dy: 0 });
     expect(terrainAt(state.level, 0, 1)).toBe('wall');
-    const pick = giveItem(state, 'pickaxe');
-    expect(step(state, { type: 'blast', item: pick.id, dx: 1, dy: 0 })).toEqual([{ type: 'refused', reason: 'wrongKind' }]);
+  });
+});
+
+describe('throwing', () => {
+  const east = { dx: 1, dy: 0 } as const;
+
+  it('goes further the stronger the thrower and the lighter the thing, and never less than a tile', () => {
+    expect(throwRange('dagger', 10)).toBe(5);
+    expect(throwRange('dagger', 18)).toBe(9);
+    expect(throwRange('pickaxe', 10)).toBe(3);
+    expect(throwRange('platedCoat', 10)).toBe(1);
+    expect(throwRange('platedCoat', 3)).toBe(1);
+  });
+
+  it('leaves the thing lying where its flight ends', () => {
+    const state = inRoom(2, 1);
+    const dagger = giveItem(state, 'dagger');
+    const events = step(state, { type: 'throw', item: dagger.id, ...east });
+    expect(events).toContainEqual(expect.objectContaining({ type: 'thrown', fromX: 2, fromY: 1, toX: 7, toY: 1 }));
+    expect(events).toContainEqual(expect.objectContaining({ type: 'landed', x: 7, y: 1 }));
+    expect(state.inventory).toEqual([]);
+    expect(state.items).toEqual([expect.objectContaining({ id: dagger.id, kind: 'dagger', x: 7, y: 1 })]);
+
+    const coat = giveItem(state, 'platedCoat');
+    step(state, { type: 'throw', item: coat.id, ...east });
+    expect(state.items).toContainEqual(expect.objectContaining({ kind: 'platedCoat', x: 3, y: 1 }));
+  });
+
+  it('wounds with a weapon whoever is in the way, and drops at their feet', () => {
+    const state = inRoom(2, 1);
+    const rat = addCreature(state, 'hollowGiant', 4, 1);
+    rat.aware = false;
+    const dagger = giveItem(state, 'dagger');
+    const events = step(state, { type: 'throw', item: dagger.id, ...east });
+    const blow = events.find((event) => event.type === 'attacked' && event.attackerId === state.playerId);
+    expect(blow).toMatchObject({ hit: true, x: 4, y: 1 });
+    const damage = blow?.type === 'attacked' ? blow.damage : 0;
+    expect(damage).toBeGreaterThanOrEqual(2);
+    expect(damage).toBeLessThanOrEqual(5);
+    expect(rat.hp).toBe(28 - damage);
+    expect(state.items).toContainEqual(expect.objectContaining({ kind: 'dagger', x: 4, y: 1 }));
+  });
+
+  it('breaks an ink, and will not let go of a cursed thing in hand', () => {
+    const state = inRoom(2, 1);
+    const ink = giveItem(state, 'inkOfMending');
+    expect(step(state, { type: 'throw', item: ink.id, ...east })).toContainEqual(expect.objectContaining({ type: 'shattered', x: 7, y: 1 }));
+    expect(state.items).toEqual([]);
+
+    const mace = giveItem(state, 'mace', { blessing: 'cursed' });
+    step(state, { type: 'wield', item: mace.id });
+    expect(step(state, { type: 'throw', item: mace.id, ...east })).toContainEqual(expect.objectContaining({ type: 'stuck' }));
+    expect(state.inventory).toHaveLength(1);
   });
 });
 

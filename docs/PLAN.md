@@ -75,7 +75,7 @@ A working draft. Each author has two names, both made up for this world and not 
 - **Identification.** What each colour of ink and each heading means is shuffled by the seed. A type is learned when its effect is plain on use, and from then on every item of that type is known. Other ways of learning come later.
 - **Blessed and cursed.** Every item is blessed, uncursed, or cursed. Blessed ones work better, cursed ones worse, and cursed equipment can't be taken off. Which an item is stays unknown to the player until a way of revealing it is added.
 - **Quality tiers.** Equipment has a tier and no number. Above common: uncommon, rare, epic, legendary. Below it: worn, ragged, broken, disintegrating. Typography will show the tier.
-- **Carrying.** 52 lettered slots, `a` to `z` then `A` to `Z`. Weight is wanted eventually and ignored for now. Inks, pages, and charges that are alike in every way share a letter and are shown with a count, as NetHack stacks them. Alike includes the gods' favour, which the player can't see, so two that look the same and won't stack differ in it; NetHack gives the same hint. Weapons and armour never stack. The panel lists what is in hand and worn above the rest.
+- **Carrying.** 52 lettered slots, `a` to `z` then `A` to `Z`. The pack is listed by kind of thing (weapons, armour, inks, pages, tools, charges), so the letters need not run in order down it. Weight is wanted eventually and ignored for now. Inks, pages, and charges that are alike in every way share a letter and are shown with a count, as NetHack stacks them. Alike includes the gods' favour, which the player can't see, so two that look the same and won't stack differ in it; NetHack gives the same hint. Weapons and armour never stack. The panel lists what is in hand and worn above the rest.
 - **Using items.** The common actions each have their own key, as in NetHack: pick up, drop, drink, read, wield, wear, take off. An inventory panel is always in view, and choosing an item there offers the same actions.
 - **Looking closely.** Anything the player carries can be inspected, and so can any tile of the level, by moving a cursor over it as NetHack does. A tile in sight is described as it is, one out of sight as it is remembered, and one never seen not at all. Neither takes a turn. Stepping onto a tile where things lie says what they are.
 - **Noise.** What the player does makes a sound, and every creature the sound reaches goes to where it came from. A step carries 6 tiles, handling a thing 3, a blow 10, breaking a wall 14, and a charge bursting 30, counted along open ground: sound goes round walls, not through them. Hearing is not noticing. A creature that has come to look can still be ambushed until it sees the player, which depends on distance as before. A creature that loses sight of the player goes to where it last saw them. This is the base of stealth, which has two halves: how far the player is heard, and how near they must be to be seen. The stealth skill shortens both (a tile off a step's reach for each rank, two off the distance at which they are noticed). Later, what is worn, what is carried, light, and the ground underfoot can each add to or take from either half. A charge thrown away from the player draws creatures to where it burst. A creature dying carries 8, and is one of the two sounds that wake a sleeper.
@@ -99,10 +99,47 @@ A working draft. Each author has two names, both made up for this world and not 
 - **A god's home ground.** A worshipper finds their god's branch easier and the rivals' harder, but nothing is coded to make it so. It follows from the content: the strengths a god confers happen to exploit the weaknesses of the creatures there. Hand-designed set-piece levels sit at fixed points among the generated ones.
 - **Levels grow with distance from the entrance.** The first level is 80 by 20 and levels widen the further in they are, so each branch starts small. This is a working choice, open to change. The largest is 160 by 40, the biggest that shows whole on common desktop screens with glyphs still comfortable to read. The player can zoom in and out, far enough out to take in the whole level. The view is always centred on the player, at every zoom, and the perspective stays rooted in what is on screen. Zooming scales the world that is already built and never lays it out again, so it glides from one size to the next.
 - **How a level is laid out.** After NetHack's way of doing it. Rooms are scattered and each is joined to the next one along, which makes everything reachable. More corridors are then dug between rooms taken at random, so there is often more than one way between two places, and about a third of those stop short as dead ends. A corridor runs between a tile of one room and a tile of the other, each taken at random, and turns once. The stairs up and the stairs down are in two different rooms, each taken at random, so where one flight is says nothing about where the other will be.
+- **Doors.** A door stands where a corridor meets a room. NetHack's proportions: two doorways in three are empty, and of the doors one in five stands open and one in six of the rest is locked.
+  - In the 3D view a door is two leaves of wood that meet in the middle of its doorway and slide apart into the walls, as a lift's do. Each leaf is a block as tall as the wall, so it shows from any side. Open, the leaves are drawn wholly into the walls and only a sill shows, across the floor through the middle of the tile, as thick as the door. The sill is drawn as part of the floor, so whoever stands in the doorway stands over it. A door's tile has no dot: a dot means an empty tile. An empty or broken doorway shows as plain corridor. The text view keeps `+` and `'`.
+  - Walking into a shut door opens it, and `c` shuts an open one. A shut door blocks sight and takes five steps off how far a sound carries.
+  - Nothing passes a doorway at a slant: not a step and not a blow.
+  - A locked door looks like any other until it is tried. It is kicked in with `f`, as loudly as a fight, with a 30% chance a kick and 3% more or less for each point of strength over or under ten. A pickaxe or a charge breaks any door out of its frame. There are no keys yet.
+  - Husks, spectres, hollow giants, hollow knights, and the Atrament open doors. Hollow rats, hollow wolves, and voidbugs are stopped by one. Giants and the Atrament break down a locked one.
+- **What is hidden.** From the third level down, one doorway in eight is a hidden door and one corridor tile in a hundred a hidden passage, both of which are wall to everything until found. As in NetHack, the only way on may be a hidden one, to be searched for at the dead ends and along the walls.
+- **Searching**, on `s`, looks over the eight tiles around the player. Each hidden door or passage there is found one time in seven and each trap one time in eight (NetHack's figures), for a wisdom of ten; each point of wisdom over or under is a tenth more or less, between half and double. Luck will count too, once there is luck.
+- **Traps.** A room gets a trap one time in eight, and then another on the same odds, until a roll fails: about one room in eight has one. A trap is hidden until it is sprung in sight or searched out, and then shows as `^`. Creatures spring them as the player does.
+
+  | Trap | What it does |
+  |---|---|
+  | Dart trap | 1 to 3 damage |
+  | Falling rock trap | 2 to 12 damage, once |
+  | Pit | 1 to 6 damage, and 2 to 7 turns to climb out |
+  | Creaking board | a noise that carries 20 steps and wakes sleepers |
+  | Snare | holds for 4 to 7 turns; from the second level |
+  | Trap door | drops whoever springs it to a random spot on the level below; a creature that falls is there when the player next is, with what it carried |
+  | Displacement trap | puts whoever springs it somewhere else on the level; from the second level |
+
+  Someone held can fight but not move. The player steps over a trap they know of one time in five (NetHack's figure). A dart trap, a creaking board, or a snare that has been found can be taken apart with `x`: 40% a try, 4% more or less for each point of dexterity over or under ten, and a failed try sets it off one time in three. These two chances are placeholders.
+- **Closets.** About one room in three has one: a single tile beyond its top or bottom wall. Six in seven have a door, and from the third level down four of those five doors are hidden (NetHack's figures). A closet holds a thing, and one time in three a second; one closet in four holds a trap door instead.
+- **Wanted in the interface, not built.** NetHack's way of each is from memory here, and is to be checked when the thing is built.
+  - *Using what lies on the floor.* A command that asks which item (drinking, wielding, and the like) should offer the things on the floor as well as those carried. NetHack offers only what is on the player's own tile, and only for some commands: eating asks "There is a ... here; eat it?" before it asks about the pack. Jason's note asks for the things in the current room; which it should be is to be settled.
+  - *Picking up from a pile.* With more than one thing on a tile, the player chooses which to take: one, several, or all. NetHack's `,` opens a menu of the pile, grouped by class, with choices for everything and for everything of a class.
+  - *A settings menu* for how the game behaves, with picking things up on walking over them (NetHack's `autopickup`, with `pickup_types` to say which classes) among its options. NetHack's full list of options is to be gone through for what applies.
+  - *Help inside the game*, on `?`: every command and what it does, to be browsed. NetHack has `?` for a help menu, `/` to ask what a symbol is, and `&` to ask what a key does.
+  - *Explanations of the interface itself*, by tooltip or some other means: what accuracy is and how it is used, and the same for every other number and label.
+  - *Character creation, redone* to fit the rest of the game: text first, driven from the keyboard, and one question at a time in a flow of several steps.
+  - *An ending worth the climb.* Getting out with the glyph now ends in a line or two in the log. It should be a celebration, with some fanfare.
+  - *Prompts and menus, redone.* How the game asks for things is to be revamped, with an overlay for long lists: the pack, and anything chosen from a menu.
+- **Throwing.** `t` throws anything carried, in one of the eight directions. It flies in a line until it strikes a creature, comes up against a wall or a shut door, or has gone as far as it can.
+  - *How far* is NetHack's sum: half the thrower's strength, less one tile for every 40 of the thing's mass, and never less than one. Each kind of thing has a mass in NetHack's units: a dagger 10, an ink 20, a pickaxe 100, a plated coat 450. So at a strength of 10 a dagger goes five tiles and a plated coat one.
+  - *A blasting charge* bursts where it stops: the walls around it break, and everything within a tile of it is hurt, whoever threw it included, as in NetHack. The 3D view shows a cloud of smoke over everything the burst reaches, drawn in characters as the genre draws one: each tile goes through `*`, `#`, `%`, `~`, `:`, and `.`, from gold through orange and red to thinning grey, the outer tiles a frame behind the middle. The same cloud is for anything else that bursts.
+  - *A weapon* that strikes a creature rolls to hit as a blow does and does its own damage. Anything else does 1 to 2 (a placeholder).
+  - *An ink's* vial breaks and the ink is lost. Wanted, not built: its vapours doing something to whoever is near, as NetHack's potions do.
+  - Everything else lies where its flight ended. A cursed thing in hand will not be thrown.
+  - Wanted, not built: things made to be thrown or shot, stacks of them, skill in throwing, and a bow.
+- **Pocket portals.** Wanted, not built: this game's answer to NetHack's bag of holding and its nemesis, the bag of tricks. An *interdimensional portal* holds things, as the bag of holding does, and is found only somewhere in the sci-fi realm. A *portal to the nether* is the bag of tricks. Unidentified, either is just a "pocket portal".
+- **Luck.** Wanted, not built: a luck score as NetHack has, which tilts searching and other rolls.
 - **Wanted in levels, not built.** Each of these is NetHack's, to be given an equivalent.
-  - *Doors*, and the closet: a door that opens on a single tile beside a room, which regularly holds a thing or a trap.
-  - *Traps.*
-  - *Searching*, on `s`: each search has a chance of uncovering a trap beside the player, or of showing that a stretch of wall was a hidden passage.
   - *A treasure room* now and then, cut off from the rest of the level, to be dug or blasted into.
   - *Gems.*
   - *Fountains*, and *thrones* or something like them.
@@ -159,7 +196,7 @@ A working draft. Each author has two names, both made up for this world and not 
 
 ## Phases
 
-Phases 1 to 6 are merged. Phase 7 is built and awaiting review. Nothing else has started.
+Phases 1 to 7 are merged. Doors, traps, and searching are built and awaiting review, ahead of phase 8.
 
 ### To the first playable
 

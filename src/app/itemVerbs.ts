@@ -15,7 +15,7 @@ export const verbApplies = (verb: ItemVerb, item: CarriedEntry) => {
     case 'takeOff':
       return item.slot != null;
     case 'apply':
-      return item.class === 'tool' || item.class === 'charge';
+      return item.class === 'tool';
     default:
       return true;
   }
@@ -30,6 +30,7 @@ export const verbQuestion: Record<ItemVerb, string> = {
   wear: 'Wear which?',
   takeOff: 'Take off which?',
   apply: 'Use which?',
+  throw: 'Throw which?',
   drop: 'Drop which?',
 };
 
@@ -42,14 +43,16 @@ export const verbNothing: Record<ItemVerb, string> = {
   wear: 'You have nothing to wear.',
   takeOff: 'You have nothing in use to take off.',
   apply: 'You have nothing to use.',
+  throw: 'You have nothing to throw.',
   drop: 'You have nothing to drop.',
 };
 
 /**
  * What the map is waiting to be told, when a command needs more than one key:
- * which item a verb is for, which way to use a tool, or where to look.
+ * which item a verb is for, which way to use a tool or to kick, or where to look.
  */
 export type Pending =
   | { type: 'item'; verb: ItemVerb }
-  | { type: 'direction'; item: number; use: 'dig' | 'blast' }
+  | { type: 'direction'; item: number; use: 'dig' | 'throw' }
+  | { type: 'direction'; use: 'kick' | 'close' | 'untrap' }
   | { type: 'look'; x: number; y: number };

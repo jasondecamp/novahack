@@ -107,14 +107,14 @@ export const App = ({ game, seed, depth, random }: AppProps) => {
   };
 
   // A verb and the thing it is for, from its key and letter or from the
-  // inventory panel. Looking closely takes no turn; using a tool or a charge
-  // asks which way first; everything else is a command for the game.
+  // inventory panel. Looking closely takes no turn; using a tool or throwing
+  // a charge asks which way first; everything else is a command for the game.
   const performVerb = (verb: ItemVerb, entry: CarriedEntry) => {
     if (verb === 'inspect') {
       const item = store.getState().inventory.find((carried) => carried.id === entry.id);
       if (item != null) setInspection(inspectCarried(store.getState(), item));
-    } else if (verb === 'apply') {
-      setPending({ type: 'direction', item: entry.id, use: entry.class === 'charge' ? 'blast' : 'dig' });
+    } else if (verb === 'apply' || verb === 'throw') {
+      setPending({ type: 'direction', item: entry.id, use: verb === 'throw' ? 'throw' : 'dig' });
     } else {
       store.dispatch({ type: verb, item: entry.id });
     }

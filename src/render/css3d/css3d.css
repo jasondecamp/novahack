@@ -9,6 +9,10 @@
   --nh-wall-face: #cfc9ba;
   --nh-wall-side: #d8d2c2;
   --nh-wall-remembered: #ebe7da;
+  --nh-door: #8a5c34;
+  --nh-door-shade: #6f4827;
+  --nh-door-side: #7c522e;
+  --nh-door-remembered: #cbbfae;
 
   /* What things are drawn in: the colour of an ink, or of what a thing is made of. */
   --nh-thing-sepia: #8a5a2b;
@@ -49,6 +53,10 @@
   --nh-wall-face: #201f26;
   --nh-wall-side: #25242c;
   --nh-wall-remembered: #1e1d23;
+  --nh-door: #a77848;
+  --nh-door-shade: #8a6038;
+  --nh-door-side: #987040;
+  --nh-door-remembered: #3f372f;
   --nh-thing-sepia: #c79a63;
   --nh-thing-violet: #b78ae6;
   --nh-thing-crimson: #ef5a72;
@@ -207,6 +215,139 @@
 
 /* Type that marks a stretch of the level out: the stairs are set heavy. */
 .nh-w700 { font-weight: 700; }
+
+/* A door is two leaves of wood that meet in the middle of its doorway and
+   slide apart into the walls, as a lift's do. Each is a block as tall as the
+   wall: a lid, a front, and two flanks. Open, the leaves are drawn
+   wholly into the walls and only the sill shows, which is part of the floor. The view
+   sets where each part stands and how far each leaf is drawn back. */
+.nh-doorway,
+.nh-doorway i,
+.nh-doorway b {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+
+.nh-doorway,
+.nh-doorway .nh-leaf {
+  transform-style: preserve-3d;
+  pointer-events: none;
+}
+
+.nh-doorway .nh-leaf {
+  transition-duration: 0.25s;
+  transition-property: transform;
+  transition-timing-function: ease-in-out;
+}
+
+.nh-doorway .nh-lid {
+  background: var(--nh-door);
+}
+
+.nh-doorway .nh-front {
+  background: var(--nh-door-shade);
+}
+
+.nh-doorway .nh-flank {
+  background: var(--nh-door-side);
+}
+
+/* A door that is only remembered is the colour of a remembered wall, a
+   little darker. A filter would do it more simply, and would flatten the
+   door: a filtered element cannot keep its parts in three dimensions. */
+.nh-doorway.nh-remembered .nh-lid,
+.nh-doorway.nh-remembered .nh-front,
+.nh-doorway.nh-remembered .nh-flank {
+  background: var(--nh-door-remembered);
+}
+
+/* A door's sill: a band of the door's colour through the middle of its
+   tile, from wall to wall. It is part of the floor, as the dots are, so
+   whoever stands in the doorway stands over it. */
+.nh-sill-across,
+.nh-sill-along {
+  --nh-sill: var(--nh-door);
+}
+
+.nh-sill-across {
+  background-image: linear-gradient(
+    to bottom,
+    transparent calc(50% - var(--nh-sill-across)),
+    var(--nh-sill) calc(50% - var(--nh-sill-across)) calc(50% + var(--nh-sill-across)),
+    transparent calc(50% + var(--nh-sill-across))
+  );
+}
+
+.nh-sill-along {
+  background-image: linear-gradient(
+    to right,
+    transparent calc(50% - var(--nh-sill-along)),
+    var(--nh-sill) calc(50% - var(--nh-sill-along)) calc(50% + var(--nh-sill-along)),
+    transparent calc(50% + var(--nh-sill-along))
+  );
+}
+
+.nh-sill-across.nh-remembered,
+.nh-sill-along.nh-remembered,
+.nh-sill-across.nh-dimmed,
+.nh-sill-along.nh-dimmed,
+.nh-sill-across.nh-revealed,
+.nh-sill-along.nh-revealed {
+  --nh-sill: var(--nh-door-remembered);
+}
+
+/* The dot of an empty tile. A full stop sits low in its line, so it is
+   raised to the middle of its tile by as much as the view measured. */
+.nh-dot {
+  position: relative;
+  top: calc(var(--nh-dot-rise, 0.31) * -1em);
+}
+
+/* A trap the player knows of is a warning. */
+.nh-lit.nh-trap {
+  color: var(--nh-thing-vermilion);
+  font-weight: 700;
+}
+
+/* A thing in flight, from the hand that threw it to where it lands. */
+.nh-shot {
+  position: absolute;
+  left: 0;
+  top: 0;
+  text-align: center;
+  font-weight: 700;
+  transform-origin: 50% 100%;
+  pointer-events: none;
+  transition-duration: 0.18s;
+  transition-property: transform;
+  transition-timing-function: linear;
+}
+
+/* Smoke: a character on each tile a burst covers, standing as an actor
+   does. The view changes its shape frame by frame; each frame has a colour
+   here, from the flash through the fire to the thinning smoke. */
+.nh-puff {
+  position: absolute;
+  left: 0;
+  top: 0;
+  text-align: center;
+  font-weight: 800;
+  transform-origin: 50% 100%;
+  pointer-events: none;
+}
+
+.nh-puff[hidden] {
+  display: none;
+}
+
+.nh-puff-0 { color: var(--nh-thing-gold); }
+.nh-puff-1 { color: var(--nh-thing-powder); }
+.nh-puff-2 { color: var(--nh-thing-vermilion); }
+.nh-puff-3 { color: var(--nh-ink); opacity: 0.6; font-weight: 600; }
+.nh-puff-4 { color: var(--nh-ink); opacity: 0.4; font-weight: 400; }
+.nh-puff-5 { color: var(--nh-ink); opacity: 0.2; font-weight: 400; }
 
 /* A thing floats over the tile it lies on, the size of a creature, bobbing
    gently about the height a creature stands at. Its weight is its quality and its colour what it is made
@@ -495,7 +636,9 @@
     animation-name: none;
   }
 
-  .nh-thing {
+  .nh-thing,
+  .nh-shot,
+  .nh-doorway .nh-leaf {
     transition-duration: 0s;
   }
 

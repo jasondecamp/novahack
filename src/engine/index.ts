@@ -10,15 +10,20 @@ export {
 } from './game';
 export { generateLevel, lastDepth, levelSize } from './generate';
 export {
-  describeItem, inkColours, itemColour, itemGlyphs, itemIds, itemKind, itemKinds, itemLetters, letterFor, pageHeadings, stacksWith, tierName,
-  tiers,
+  describeItem, inkColours, itemColour, itemGlyphs, itemIds, itemKind, itemKinds, itemLetters, letterFor, pageHeadings, stacksWith, throwRange,
+  tierName, tiers,
 } from './items';
-export { findTerrain, inBounds, isFixed, isSeen, isVisible, parseLevel, terrainAt } from './level';
+export {
+  apparent, blocksWay, canStride, findTerrain, inBounds, isDoor, isFixed, isSeen, isShut, isSolid, isVisible, parseLevel,
+  terrainAt, trapAt,
+} from './level';
 export { creatureCount, kindsFor, makeCreature, populateLevel, spawnCreature } from './populate';
 export { createStream, nextRandom, randomInt } from './rng';
 export { loadGame, saveGame, saveVersion } from './save';
 export { lookFrom, sightRadius } from './sight';
 export { loudness, quietened, stepsFrom } from './sound';
+export { trapIds, trapKind, trapKinds } from './traps';
+export type { Trap, TrapId, TrapKind } from './traps';
 export { createLore, itemCount, rollDrop, stockLevel } from './stock';
 export type {
   AttributeName, Attributes, Character, RaceId, RoleId, SkillId, TraitId,

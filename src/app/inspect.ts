@@ -1,4 +1,6 @@
-import { creatureKind, describeItem, getPlayer, isSeen, isVisible, itemKinds, terrainAt, tierName } from '../engine';
+import {
+  apparent, creatureKind, describeItem, getPlayer, isSeen, isVisible, itemKinds, terrainAt, tierName, trapAt, trapKinds,
+} from '../engine';
 import type { CarriedItem, GameState, Item, Terrain } from '../engine';
 
 /** What the player learns on looking closely at something: a name, and what there is to say. */
@@ -15,6 +17,13 @@ const terrainNotes: Record<Terrain, [title: string, note: string]> = {
   wall: ['Wall', 'A wall. With the right tool it could be broken.'],
   stairsDown: ['Stairs down', 'Stairs leading further in.'],
   stairsUp: ['Stairs up', 'Stairs leading back the way you came.'],
+  doorway: ['Doorway', 'An empty doorway. Nothing passes through one at a slant.'],
+  doorOpen: ['Open door', 'A door, standing open. It can be shut.'],
+  doorClosed: ['Door', 'A door, shut. Walk into it to open it; if it is locked, it can be kicked in.'],
+  // The three below are never shown as themselves: `apparent` gives what they look like.
+  doorLocked: ['Door', 'A door, shut.'],
+  hiddenDoor: ['Wall', 'A wall.'],
+  hiddenPassage: ['Wall', 'A wall.'],
 };
 
 // What there is to say about a thing, as far as the player knows it.
@@ -60,7 +69,8 @@ export const inspectTile = (state: GameState, x: number, y: number): Inspection 
     return { title: 'Unknown', lines: ['You have not seen this place.'] };
   }
   const inSight = isVisible(level, x, y);
-  const [terrainTitle, terrainNote] = terrainNotes[terrainAt(level, x, y)];
+  const [terrainTitle, terrainNote] = terrainNotes[apparent(terrainAt(level, x, y))];
+  const trap = trapAt(level, x, y);
   const here = state.items.filter((item) => item.x === x && item.y === y);
   const lines: string[] = [];
   let title = terrainTitle;
@@ -97,8 +107,15 @@ export const inspectTile = (state: GameState, x: number, y: number): Inspection 
     here.slice(0, -1).reverse().forEach((item) => lines.push(`Under it: ${article(describeItem(item, state.lore))}.`));
   }
 
-  if (actor == null && top == null) lines.push(terrainNote);
-  else if (terrainTitle !== 'Floor') lines.push(terrainNote);
+  if (trap?.found === true) {
+    const { name } = trapKinds[trap.kind];
+    if (actor == null && top == null) title = capital(name);
+    lines.push(`${capital(article(name))}. ${'disarms' in trapKinds[trap.kind] ? 'It could be taken apart.' : 'There is no taking it apart.'}`);
+  } else if (actor == null && top == null) {
+    lines.push(terrainNote);
+  } else if (terrainTitle !== 'Floor') {
+    lines.push(terrainNote);
+  }
   if (!inSight) lines.push('This is as you remember it; you cannot see it from here.');
   return { title, lines };
 };

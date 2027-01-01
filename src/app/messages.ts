@@ -1,4 +1,4 @@
-import { creatureKind, describeItem, isVisible, itemKinds, rankNames, skills } from '../engine';
+import { creatureKind, describeItem, isVisible, itemKinds, rankNames, skills, trapKinds } from '../engine';
 import type { GameEvent, GameState } from '../engine';
 
 const nameOf = (kind: string) => creatureKind(kind)?.name ?? 'something';
@@ -18,10 +18,56 @@ export const describeEvent = (event: GameEvent, state: GameState): string | unde
     case 'blocked':
       return 'Something solid is in the way.';
     case 'terrainChanged':
-      return 'The wall crumbles.';
+      // A search and a kick have words of their own.
+      if (event.to === 'doorOpen') return isVisible(state.level, event.x, event.y) ? 'The door opens.' : undefined;
+      if (event.to === 'doorClosed') return event.from === 'doorOpen' ? 'The door shuts.' : undefined;
+      if (event.to === 'doorway') return event.from === 'doorOpen' ? 'The door is blown from its frame.' : undefined;
+      return event.from === 'hiddenPassage' ? undefined : 'The wall crumbles.';
+    case 'locked':
+      return 'This door is locked. It could be kicked in.';
+    case 'kicked':
+      return event.broke ? 'The door crashes open.' : 'You kick the door. It holds.';
+    case 'found':
+      if (event.what === 'trap' && event.trap != null) return `You find ${withArticle(trapKinds[event.trap].name)}.`;
+      return event.what === 'door' ? 'You find a hidden door.' : 'You find a hidden passage.';
+    case 'searched':
+      return 'You search, and find nothing.';
+    case 'avoided':
+      return `You step over the ${trapKinds[event.trap].name}.`;
+    case 'held':
+      if (event.actorId !== playerId) return undefined;
+      return event.freed ? 'You pull yourself free.' : 'You are held fast.';
+    case 'disarmed':
+      return event.failed
+        ? `You fumble with the ${trapKinds[event.trap].name}.`
+        : `You take the ${trapKinds[event.trap].name} apart.`;
+    case 'sprung': {
+      const { name } = trapKinds[event.trap];
+      const hurts = event.damage > 0 ? ` It hurts you for ${event.damage}.` : '';
+      if (event.actorId !== playerId) {
+        return isVisible(state.level, event.x, event.y) ? `The ${nameOf(event.kind)} sets off ${withArticle(name)}.` : undefined;
+      }
+      switch (event.trap) {
+        case 'dart':
+          return `A dart flies out of the wall.${hurts}`;
+        case 'fallingRock':
+          return `A rock drops from the ceiling.${hurts}`;
+        case 'pit':
+          return `You fall into a pit.${hurts}`;
+        case 'creakingBoard':
+          return 'A board creaks loudly underfoot.';
+        case 'snare':
+          return 'A snare closes on your leg.';
+        case 'trapDoor':
+          return 'The floor opens under you.';
+        default:
+          return 'The room lurches.';
+      }
+    }
     case 'resisted':
       return 'This wall will not break.';
     case 'attacked':
+      if (event.attackerId === playerId && event.defenderId === playerId) return `The blast catches you for ${event.damage}.`;
       if (event.attackerId === playerId) {
         return event.hit
           ? `You hit the ${nameOf(event.defenderKind)} for ${event.damage}.`
@@ -34,6 +80,10 @@ export const describeEvent = (event: GameEvent, state: GameState): string | unde
       return event.actorId === playerId ? 'You die.' : `The ${nameOf(event.kind)} is no more.`;
     case 'ambushed':
       return 'It never saw you coming.';
+    case 'thrown':
+      return `You throw the ${describeItem(event.item, lore)}.`;
+    case 'shattered':
+      return isVisible(state.level, event.x, event.y) ? 'The vial shatters, and the ink is lost.' : 'You hear glass break.';
     case 'blasted':
       return 'The charge bursts.';
     case 'gainedLevel':
@@ -53,6 +103,7 @@ export const describeEvent = (event: GameEvent, state: GameState): string | unde
     case 'escaped':
       return 'You climb out into the light, the glyph still in your hand.';
     case 'arrived':
+      if (event.fell === true) return `You land on level ${event.depth}.`;
       return event.from === 'above' ? `You go down to level ${event.depth}.` : `You climb back to level ${event.depth}.`;
     case 'noStairs':
       return `There are no stairs ${event.direction} here.`;
@@ -127,6 +178,16 @@ export const describeEvent = (event: GameEvent, state: GameState): string | unde
           return 'You have no points to spend.';
         case 'notWorn':
           return 'You are not using that.';
+        case 'slant':
+          return 'A doorway cannot be passed at a slant.';
+        case 'noDoor':
+          return 'There is no door there for that.';
+        case 'doorInUse':
+          return 'Something is in the doorway.';
+        case 'noTrap':
+          return 'You know of no trap there.';
+        case 'cantDisarm':
+          return 'There is no taking that apart.';
         default:
           return 'That will not work.';
       }

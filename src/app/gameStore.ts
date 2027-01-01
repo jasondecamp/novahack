@@ -1,6 +1,6 @@
 import {
   abandonRun, createGame, creatureKind, describeItem, experienceToGo, fighting, getPlayer, holdsGlyph, itemKinds, itemLetters,
-  loadGame, markCheated, rankNames, roles, saveGame, skillIds, step, trainingFor,
+  loadGame, markCheated, rankNames, roles, saveGame, skillIds, step, trainingFor, trapKind,
 } from '../engine';
 import type {
   AttributeName, Attributes, Character, Command, GameEvent, GameOptions, GameState, ItemClass, SkillId, TraitId,
@@ -100,6 +100,10 @@ const messageLimit = 5;
 
 const letterOrder = (letter: string) => itemLetters.indexOf(letter);
 
+/** The order the pack lists kinds of thing in. Within a kind, things go by their letters. */
+const classOrder: readonly ItemClass[] = ['weapon', 'armour', 'ink', 'page', 'tool', 'charge', 'glyph'];
+const classRank = (item: { kind: keyof typeof itemKinds }) => classOrder.indexOf(itemKinds[item.kind].class);
+
 const isState = (from: GameOptions | GameState): from is GameState => 'level' in from;
 
 /** A or an, before a creature's name. */
@@ -107,7 +111,8 @@ export const withArticle = (name: string) => `${/^[aeiou]/i.test(name) ? 'an' : 
 
 /** What a run was ended by, as an epitaph says it. */
 export const killerName = (killedBy: string) => {
-  const name = creatureKind(killedBy)?.name ?? 'something';
+  const thing = killedBy in itemKinds ? itemKinds[killedBy as keyof typeof itemKinds].name : undefined;
+  const name = creatureKind(killedBy)?.name ?? trapKind(killedBy)?.name ?? thing ?? 'something';
   return /^[A-Z]/.test(name) ? `the ${name}` : withArticle(name);
 };
 
@@ -159,9 +164,11 @@ export const createGameStore = (from: GameOptions | GameState): GameStore => {
       accuracy: fighting(state, player).accuracy,
       defence: fighting(state, player).evasion,
       // Things under one letter are one entry, which acts on the first of them.
+      // The entries are listed by kind of thing, so the letters need not run in order.
       inventory: [...state.inventory]
         .sort((a, b) => letterOrder(a.letter) - letterOrder(b.letter))
         .filter((item, index, all) => all[index - 1]?.letter !== item.letter)
+        .sort((a, b) => classRank(a) - classRank(b))
         .map((item) => {
           let slot: CarriedEntry['slot'];
           if (state.equipped.weapon === item.id) slot = 'weapon';
@@ -179,6 +186,7 @@ export const createGameStore = (from: GameOptions | GameState): GameStore => {
       states: [
         ...(player.readyAt < state.effects.quickUntil ? ['Quick'] : []),
         ...(player.readyAt < state.effects.slowUntil ? ['Slow'] : []),
+        ...(player.held != null ? ['Held'] : []),
       ],
       holdsGlyph: holdsGlyph(state),
       cheated: state.cheated,

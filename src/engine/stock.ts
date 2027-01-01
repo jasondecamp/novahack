@@ -97,8 +97,9 @@ export const rollDrop = (
 /**
  * Scatters things over a newly made level. Where they lie follows from the
  * seed and the depth; what they are is tilted by the player's role, so two
- * roles on one seed walk the same halls and find different things. Ids are
- * counted up from `firstId`.
+ * roles on one seed walk the same halls and find different things. Each of
+ * the level's `closets` holds something besides. Ids are counted up from
+ * `firstId`.
  */
 export const stockLevel = (
   seed: number,
@@ -106,6 +107,7 @@ export const stockLevel = (
   level: Level,
   firstId: number,
   favours: Record<string, number> = {},
+  closets: readonly { x: number; y: number }[] = [],
 ): Item[] => {
   const rng = createStream(seed, `items:${depth}`);
   // A role tilts what turns up toward its own kind of thing.
@@ -119,18 +121,26 @@ export const stockLevel = (
   }
 
   const items: Item[] = [];
-  for (let made = 0; made < itemCount(depth) && open.length > 0; made += 1) {
+  const lay = (x: number, y: number) => {
     const kind = rollKind(rng, table);
-    const tile = open[randomInt(rng, 0, open.length)];
-    if (kind == null || tile == null) continue;
+    if (kind == null) return;
     items.push({
       id: firstId + items.length,
       kind,
       tier: isEquipment(kind) ? rollTier(rng, depth) : 0,
       blessing: rollBlessing(rng),
-      x: tile % level.width,
-      y: Math.floor(tile / level.width),
+      x,
+      y,
     });
+  };
+  for (let made = 0; made < itemCount(depth) && open.length > 0; made += 1) {
+    const tile = open[randomInt(rng, 0, open.length)];
+    if (tile != null) lay(tile % level.width, Math.floor(tile / level.width));
   }
+  // A closet holds a thing, and one time in three another (NetHack's figure).
+  closets.forEach(({ x, y }) => {
+    lay(x, y);
+    if (randomInt(rng, 0, 3) === 0) lay(x, y);
+  });
   return items;
 };

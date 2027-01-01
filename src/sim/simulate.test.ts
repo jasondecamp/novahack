@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { createGame, getPlayer, step, terrainAt } from '../engine';
 import { addCreature, testRoom, withLevel } from '../test/withLevel';
-import { chooseCommand } from './bot';
+import { chooseCommand, createBot } from './bot';
 import { runGame, simulate, summarise } from './simulate';
 
 describe('the scripted player', () => {
@@ -24,7 +24,8 @@ describe('the scripted player', () => {
     // The stairs are walled in, so it has to dig nothing: this room's are reached by exploring.
     const state = createGame({ seed: 12 });
     state.actors = [getPlayer(state)];
-    for (let turn = 0; turn < 600 && state.depth === 1; turn += 1) step(state, chooseCommand(state));
+    const bot = createBot();
+    for (let turn = 0; turn < 600 && state.depth === 1; turn += 1) step(state, bot(state));
     expect(state.depth).toBe(2);
   });
 

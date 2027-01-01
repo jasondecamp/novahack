@@ -10,6 +10,8 @@ export type ItemKind = {
   minDepth: number;
   /** How common it is among the kinds that can turn up. None, for one that is placed by hand. */
   weight: number;
+  /** How heavy it is, in NetHack's units, where a dagger is 10 and a suit of plate 450. It decides how far it can be thrown. */
+  mass: number;
   /** What it is made of, which is the colour it is drawn in. An ink is the colour this run deals it instead. */
   made: Material;
 } & (
@@ -38,34 +40,42 @@ export type PageEffect = 'mapping' | 'passage' | 'unbinding' | 'blank';
  * Each is one row.
  */
 export const itemKinds = {
-  dagger: { class: 'weapon', name: 'dagger', description: 'Short, pointed, and quick.', damage: [2, 5], skill: 'blades', made: 'iron', minDepth: 1, weight: 5 },
-  club: { class: 'weapon', name: 'club', description: 'A length of heavy wood.', damage: [2, 7], skill: 'blunt', made: 'wood', minDepth: 1, weight: 5 },
-  shortSword: { class: 'weapon', name: 'short sword', description: 'A plain, serviceable blade.', damage: [3, 7], skill: 'blades', made: 'iron', minDepth: 2, weight: 4 },
-  mace: { class: 'weapon', name: 'mace', description: 'A flanged iron head on a stout haft.', damage: [3, 9], skill: 'blunt', made: 'iron', minDepth: 3, weight: 3 },
-  greatsword: { class: 'weapon', name: 'greatsword', description: 'A blade as long as its bearer, made to end a fight in one stroke.', damage: [5, 11], skill: 'blades', made: 'iron', minDepth: 5, weight: 2 },
+  dagger: { class: 'weapon', mass: 10, name: 'dagger', description: 'Short, pointed, and quick.', damage: [2, 5], skill: 'blades', made: 'iron', minDepth: 1, weight: 5 },
+  club: { class: 'weapon', mass: 30, name: 'club', description: 'A length of heavy wood.', damage: [2, 7], skill: 'blunt', made: 'wood', minDepth: 1, weight: 5 },
+  shortSword: { class: 'weapon', mass: 30, name: 'short sword', description: 'A plain, serviceable blade.', damage: [3, 7], skill: 'blades', made: 'iron', minDepth: 2, weight: 4 },
+  mace: { class: 'weapon', mass: 30, name: 'mace', description: 'A flanged iron head on a stout haft.', damage: [3, 9], skill: 'blunt', made: 'iron', minDepth: 3, weight: 3 },
+  greatsword: { class: 'weapon', mass: 150, name: 'greatsword', description: 'A blade as long as its bearer, made to end a fight in one stroke.', damage: [5, 11], skill: 'blades', made: 'iron', minDepth: 5, weight: 2 },
 
-  paddedJacket: { class: 'armour', name: 'padded jacket', description: 'Quilted cloth. It keeps off the cold, and not much else.', evasion: 1, made: 'cloth', minDepth: 1, weight: 5 },
-  leatherArmour: { class: 'armour', name: 'leather armour', description: 'Boiled leather, stiff and well worn.', evasion: 2, made: 'leather', minDepth: 1, weight: 4 },
-  mailShirt: { class: 'armour', name: 'mail shirt', description: 'Riveted rings, heavy on the shoulders.', evasion: 3, made: 'iron', minDepth: 3, weight: 3 },
-  platedCoat: { class: 'armour', name: 'plated coat', description: 'Steel plates over mail. It has outlasted several owners.', evasion: 4, made: 'iron', minDepth: 5, weight: 2 },
+  paddedJacket: { class: 'armour', mass: 100, name: 'padded jacket', description: 'Quilted cloth. It keeps off the cold, and not much else.', evasion: 1, made: 'cloth', minDepth: 1, weight: 5 },
+  leatherArmour: { class: 'armour', mass: 150, name: 'leather armour', description: 'Boiled leather, stiff and well worn.', evasion: 2, made: 'leather', minDepth: 1, weight: 4 },
+  mailShirt: { class: 'armour', mass: 250, name: 'mail shirt', description: 'Riveted rings, heavy on the shoulders.', evasion: 3, made: 'iron', minDepth: 3, weight: 3 },
+  platedCoat: { class: 'armour', mass: 450, name: 'plated coat', description: 'Steel plates over mail. It has outlasted several owners.', evasion: 4, made: 'iron', minDepth: 5, weight: 2 },
 
-  inkOfMending: { class: 'ink', name: 'ink of mending', description: 'It closes wounds as it is drunk.', effect: 'mend', made: 'glass', minDepth: 1, weight: 8 },
-  inkOfBlotting: { class: 'ink', name: 'ink of blotting', description: 'Sour, staining stuff. It hurts to drink, though it has never killed anyone.', effect: 'blot', made: 'glass', minDepth: 1, weight: 4 },
-  inkOfQuickening: { class: 'ink', name: 'ink of quickening', description: 'It makes everything else seem to slow down for a while.', effect: 'quicken', made: 'glass', minDepth: 1, weight: 4 },
-  inkOfVigour: { class: 'ink', name: 'ink of vigour', description: 'It leaves whoever drinks it a little more substantial than before.', effect: 'vigour', made: 'glass', minDepth: 2, weight: 2 },
+  inkOfMending: { class: 'ink', mass: 20, name: 'ink of mending', description: 'It closes wounds as it is drunk.', effect: 'mend', made: 'glass', minDepth: 1, weight: 8 },
+  inkOfBlotting: { class: 'ink', mass: 20, name: 'ink of blotting', description: 'Sour, staining stuff. It hurts to drink, though it has never killed anyone.', effect: 'blot', made: 'glass', minDepth: 1, weight: 4 },
+  inkOfQuickening: { class: 'ink', mass: 20, name: 'ink of quickening', description: 'It makes everything else seem to slow down for a while.', effect: 'quicken', made: 'glass', minDepth: 1, weight: 4 },
+  inkOfVigour: { class: 'ink', mass: 20, name: 'ink of vigour', description: 'It leaves whoever drinks it a little more substantial than before.', effect: 'vigour', made: 'glass', minDepth: 2, weight: 2 },
 
-  pageOfMapping: { class: 'page', name: 'page of mapping', description: 'It shows the whole level and everything on it.', effect: 'mapping', made: 'paper', minDepth: 1, weight: 5 },
-  pageOfPassage: { class: 'page', name: 'page of passage', description: 'Whoever reads it is somewhere else on the level.', effect: 'passage', made: 'paper', minDepth: 1, weight: 4 },
-  pageOfUnbinding: { class: 'page', name: 'page of unbinding', description: 'It lifts the curses from the things its reader is using.', effect: 'unbinding', made: 'paper', minDepth: 1, weight: 3 },
-  blankPage: { class: 'page', name: 'blank page', description: 'There is nothing on it.', effect: 'blank', made: 'paper', minDepth: 1, weight: 2 },
+  pageOfMapping: { class: 'page', mass: 5, name: 'page of mapping', description: 'It shows the whole level and everything on it.', effect: 'mapping', made: 'paper', minDepth: 1, weight: 5 },
+  pageOfPassage: { class: 'page', mass: 5, name: 'page of passage', description: 'Whoever reads it is somewhere else on the level.', effect: 'passage', made: 'paper', minDepth: 1, weight: 4 },
+  pageOfUnbinding: { class: 'page', mass: 5, name: 'page of unbinding', description: 'It lifts the curses from the things its reader is using.', effect: 'unbinding', made: 'paper', minDepth: 1, weight: 3 },
+  blankPage: { class: 'page', mass: 5, name: 'blank page', description: 'There is nothing on it.', effect: 'blank', made: 'paper', minDepth: 1, weight: 2 },
 
-  pickaxe: { class: 'tool', name: 'pickaxe', description: 'It breaks walls. Carry it, then hold Shift and a direction, or use it and choose one. Three turns a wall.', digs: true, made: 'wood', minDepth: 1, weight: 3 },
-  blastingCharge: { class: 'charge', name: 'blasting charge', description: 'Use it and choose a direction: it is thrown two paces and bursts, breaking the walls around it and whatever stands there.', blast: [8, 14], made: 'powder', minDepth: 2, weight: 2 },
+  pickaxe: { class: 'tool', mass: 100, name: 'pickaxe', description: 'It breaks walls. Carry it, then hold Shift and a direction, or use it and choose one. Three turns a wall.', digs: true, made: 'wood', minDepth: 1, weight: 3 },
+  blastingCharge: { class: 'charge', mass: 20, name: 'blasting charge', description: 'Throw it: it flies until something stops it and bursts there, breaking the walls around it and hurting whatever stands near, you included.', blast: [8, 14], made: 'powder', minDepth: 2, weight: 2 },
 
-  glyph: { class: 'glyph', name: 'glyph', description: 'A small, bright mark, like a star with too many points. It is warm, and it is hard to look away from.', made: 'gold', minDepth: 99, weight: 0 },
+  glyph: { class: 'glyph', mass: 20, name: 'glyph', description: 'A small, bright mark, like a star with too many points. It is warm, and it is hard to look away from.', made: 'gold', minDepth: 99, weight: 0 },
 } as const satisfies Record<string, ItemKind>;
 
 export type ItemId = keyof typeof itemKinds;
+
+/**
+ * How many tiles a thing flies when thrown: half the thrower's strength,
+ * less one for every 40 of its mass, and never less than one. This is
+ * NetHack's sum.
+ */
+export const throwRange = (kind: ItemId, strength: number) =>
+  Math.max(1, Math.floor(strength / 2) - Math.floor(itemKinds[kind].mass / 40));
 
 export const itemIds = Object.keys(itemKinds) as ItemId[];
 

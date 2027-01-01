@@ -78,7 +78,8 @@ export const createTextView = (container: HTMLElement, { rememberedClass }: Text
         write(state, event.toY);
       } else if (
         event.type === 'terrainChanged' || event.type === 'died' ||
-        event.type === 'pickedUp' || event.type === 'dropped' || event.type === 'taken' || event.type === 'left'
+        event.type === 'pickedUp' || event.type === 'dropped' || event.type === 'taken' || event.type === 'left' ||
+        event.type === 'found' || event.type === 'sprung' || event.type === 'disarmed' || event.type === 'landed'
       ) {
         write(state, event.y);
       } else if (event.type === 'shifted') {

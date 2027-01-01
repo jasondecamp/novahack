@@ -1,4 +1,4 @@
-import { terrainAt } from '../../engine';
+import { apparent, isSolid, terrainAt, trapAt } from '../../engine';
 import { knowledgeOf } from '../text/renderText';
 import type { GameState } from '../../engine';
 
@@ -13,7 +13,9 @@ export type Layer = 'floor' | 'top' | 'face';
  * remembered. Once the run is over there are two more, both as faint as a
  * memory: `dimmed` was in sight when the player died, and `revealed` is what
  * they never found. `x` is the column the stretch starts at. `mark` names
- * what sets the stretch's type apart, if anything: a weight (`w700`).
+ * what sets the stretch's type apart, if anything: a weight (`w700`), a
+ * `trap`, the `dot` of an empty tile, or a door's sill, which runs across
+ * the row (`sill-across`) or along the column (`sill-along`).
  */
 export type LayerRun = {
   text: string;
@@ -35,25 +37,43 @@ type Mark = { text: string; mark?: string };
 
 const blank: Mark = { text: ' ' };
 
+// The dot of an empty tile. A full stop sits on the line, low in its tile,
+// so it is marked for the view to raise to the middle.
+const dot: Mark = { text: '.', mark: 'dot' };
+
 // Every wall is set alike, whether or not it can be broken: a level reads as
 // one piece of type, and a heavier wall here and there read as a fault.
 const wall: Mark = { text: '#' };
 
+// What stands up from the floor on a tile, as the player knows it: a wall,
+// or nothing. What is hidden looks like the wall it is hidden in. A door is
+// not part of any surface: the view stands it in its doorway, where it can move.
+const standing = (state: GameState, x: number, y: number): Mark | undefined =>
+  (apparent(terrainAt(state.level, x, y)) === 'wall' ? wall : undefined);
+
 // What one tile shows on one surface, or a space if it shows nothing there.
 const glyphAt = (state: GameState, layer: Layer, x: number, y: number): Mark => {
   if (!known(state, x, y)) return blank;
-  const terrain = terrainAt(state.level, x, y);
+  const terrain = apparent(terrainAt(state.level, x, y));
+  const stands = standing(state, x, y);
   if (layer === 'floor') {
     // Things are not part of the floor: they float over it, each an element of its own.
-    if (terrain === 'wall') return blank;
+    if (stands != null) return blank;
     if (terrain === 'stairsDown') return { text: '>', mark: 'w700' };
-    return terrain === 'stairsUp' ? { text: '<', mark: 'w700' } : { text: '.' };
+    if (terrain === 'stairsUp') return { text: '<', mark: 'w700' };
+    if (trapAt(state.level, x, y)?.found === true) return { text: '^', mark: 'trap' };
+    if (terrain !== 'doorOpen' && terrain !== 'doorClosed') return dot;
+    // A dot is an empty tile. A door's has its sill instead, from wall to
+    // wall through the middle of it: a space that is not a blank, so that it
+    // can be given a colour.
+    const across = isSolid(terrainAt(state.level, x - 1, y)) && isSolid(terrainAt(state.level, x + 1, y));
+    return { text: '\u00a0', mark: across ? 'sill-across' : 'sill-along' };
   }
-  if (terrain !== 'wall') return blank;
-  if (layer === 'top') return wall;
+  if (stands == null) return blank;
+  if (layer === 'top') return stands;
   // A wall shows its south face only where the player knows there is open
   // ground in front of it.
-  return known(state, x, y + 1) && terrainAt(state.level, x, y + 1) !== 'wall' ? wall : blank;
+  return known(state, x, y + 1) && standing(state, x, y + 1) == null ? stands : blank;
 };
 
 /** One row of one surface, as the player knows it. */
@@ -84,19 +104,19 @@ export const sideRuns = (state: GameState, boundary: number): LayerRun[] => {
   const runs: LayerRun[] = [];
   for (let y = 0; y < state.level.height; y += 1) {
     let kind: LayerRun['kind'] = 'blank';
+    let face = blank;
     for (const [wallX, openX] of [[boundary - 1, boundary], [boundary, boundary - 1]] as const) {
-      if (
-        known(state, wallX, y) && terrainAt(state.level, wallX, y) === 'wall' &&
-        known(state, openX, y) && terrainAt(state.level, openX, y) !== 'wall'
-      ) {
+      const stands = known(state, wallX, y) ? standing(state, wallX, y) : undefined;
+      if (stands != null && known(state, openX, y) && standing(state, openX, y) == null) {
         kind = kindOf(state, wallX, y);
+        face = stands;
       }
     }
-    const text = kind === 'blank' ? ' ' : '#';
+    const { text, mark } = face;
     const last = runs[runs.length - 1];
-    if (last != null && last.kind === kind) last.text += text;
+    if (last != null && last.kind === kind && last.mark === mark) last.text += text;
     // Along a side face a stretch runs north to south, so it starts at a row.
-    else runs.push({ text, kind, x: y });
+    else runs.push({ text, kind, x: y, mark });
   }
   return runs;
 };

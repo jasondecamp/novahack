@@ -42,6 +42,10 @@ export type CreatureKind = {
    * with the best weapon and armour it has taken, and leaves it all on dying.
    */
   takes?: readonly ItemClass[];
+  /** It has the hands, or the wits, to open a door that is shut. The rest are stopped by one. */
+  opens?: boolean;
+  /** It breaks down a door that is locked. */
+  breaks?: boolean;
   /**
    * What one of its kind may start out carrying: one time in `odds`, one of
    * these weapons, and half as often one of these pieces of armour. Only
@@ -111,6 +115,7 @@ export const creatureKinds = {
     toughness: 1,
     weight: 2,
     experience: 8,
+    opens: true,
     gear: { odds: 4, weapons: ['dagger', 'club'], armour: ['paddedJacket'] },
     look: 'hollow',
   },
@@ -142,6 +147,7 @@ export const creatureKinds = {
     toughness: 4,
     weight: 3,
     experience: 20,
+    opens: true,
     takes: ['ink', 'page'],
     look: 'spectral',
   },
@@ -158,6 +164,8 @@ export const creatureKinds = {
     toughness: 5,
     weight: 2,
     experience: 40,
+    opens: true,
+    breaks: true,
     takes: ['weapon', 'armour'],
     gear: { odds: 3, weapons: ['club', 'mace'] },
     look: 'hollow',
@@ -175,6 +183,7 @@ export const creatureKinds = {
     toughness: 7,
     weight: 2,
     experience: 60,
+    opens: true,
     takes: ['weapon', 'armour'],
     gear: { odds: 2, weapons: ['shortSword', 'mace', 'greatsword'], armour: ['mailShirt', 'platedCoat'] },
     look: 'hollow',
@@ -192,6 +201,8 @@ export const creatureKinds = {
     toughness: 99,
     weight: 0,
     experience: 300,
+    opens: true,
+    breaks: true,
     look: 'ink',
     shifts: ['hollowWolf', 'hollowGiant'],
   },
