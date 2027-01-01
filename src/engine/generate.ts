@@ -1,3 +1,4 @@
+import { godIds } from './gods';
 import { createLevel, inBounds, isDoor, isSolid, setTerrain, terrainAt, tileIndex, trapAt } from './level';
 import { createStream, randomInt } from './rng';
 import { trapIds, trapKinds } from './traps';
@@ -52,6 +53,8 @@ const doorOdds = { door: 3, open: 5, locked: 6, hidden: 8, hiddenPassage: 100 } 
 const hiddenFrom = 3;
 /** A room gets a trap one time in this many, and then another on the same odds, until a roll fails. */
 const trapOdds = 8;
+/** A level has an altar one time in this many. */
+const altarOdds = 2;
 /**
  * A room has a closet one time in `room`. Six closets in seven have a door,
  * and from the third level down four of those five doors are hidden
@@ -230,6 +233,18 @@ export const generateLevel = (seed: number, depth: number): GeneratedLevel => {
     if (depth !== lastDepth && roll(closetOdds.trapDoor)) level.traps.push({ kind: 'trapDoor', x, y, found: false });
     else closets.push({ x, y });
   });
+
+  // An altar, on about one level in two, in a room, to one of the gods at
+  // random. It keeps clear of doors, as NetHack's do, and of the stairs and
+  // of any trap. This is drawn last, so that nothing above depends on it.
+  if (roll(altarOdds)) {
+    const room = rooms[randomInt(rng, 0, rooms.length)];
+    const god = godIds[randomInt(rng, 0, godIds.length)];
+    const { x, y } = room == null ? start : within(room);
+    if (god != null && terrainAt(level, x, y) === 'floor' && trapAt(level, x, y) == null && !besideDoor(x, y)) {
+      level.altars.push({ x, y, god });
+    }
+  }
 
   return { level, startX: start.x, startY: start.y, farX: far.x, farY: far.y, closets };
 };

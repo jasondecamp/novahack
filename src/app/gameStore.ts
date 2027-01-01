@@ -3,7 +3,7 @@ import {
   loadGame, markCheated, rankNames, roles, saveGame, skillIds, stacksWith, step, trainingFor, trapKind,
 } from '../engine';
 import type {
-  AttributeName, Attributes, Character, Command, GameEvent, GameOptions, GameState, HungerStage, Item, ItemClass, SkillId,
+  AttributeName, Attributes, Character, Command, GameEvent, GameOptions, GameState, GodId, HungerStage, Item, ItemClass, ItemId, SkillId,
   TraitId,
 } from '../engine';
 import { itemType } from '../render/typography';
@@ -17,6 +17,7 @@ export type CarriedEntry = {
   letter: string;
   /** What the player knows it as. */
   name: string;
+  kind: ItemId;
   class: ItemClass;
   /** Where it is in use, if it is. */
   slot: 'weapon' | 'armour' | undefined;
@@ -33,6 +34,7 @@ export type FloorEntry = {
   /** Every one of them. */
   ids: readonly number[];
   name: string;
+  kind: ItemId;
   class: ItemClass;
   weight: number;
   count: number;
@@ -89,6 +91,8 @@ export type GameSnapshot = {
   ending: Ending | undefined;
   /** How fed the player is. */
   hunger: HungerStage;
+  /** The god the player worships, if they have one. */
+  god: GodId | undefined;
   /** What the last step told the player that they must not miss. One to `hold` stays until a key is pressed. */
   alert: { text: string; hold: boolean } | undefined;
   /** The most recent messages, oldest first. */
@@ -141,6 +145,7 @@ const floorEntries = (state: GameState): FloorEntry[] => {
       id: top.id,
       ids: stack.map((item) => item.id),
       name: describeItem(top, state.lore),
+      kind: top.kind,
       class: itemKinds[top.kind].class,
       weight: itemType(top).weight,
       count: stack.length,
@@ -233,6 +238,7 @@ export const createGameStore = (from: GameOptions | GameState): GameStore => {
             id: item.id,
             letter: item.letter,
             name: describeItem(item, state.lore),
+            kind: item.kind,
             class: itemKinds[item.kind].class,
             slot,
             weight: itemType(item).weight,
@@ -250,6 +256,7 @@ export const createGameStore = (from: GameOptions | GameState): GameStore => {
       cheated: state.cheated,
       ending: state.over,
       hunger: hungerStage(state.nutrition),
+      god: state.faith.god,
       alert: state.over == null ? alert : undefined,
       messages,
     };

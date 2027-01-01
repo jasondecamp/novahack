@@ -1,6 +1,5 @@
 import type { ChangeEvent, ReactNode } from 'react';
 import type { DisplaySettings } from '../../display';
-import { godNames } from '../../palette';
 import styles from './Display.module.scss';
 
 type DisplayProps = {
@@ -26,7 +25,7 @@ const Choice = <Value extends string>({ label, value, choices, onChange }: Choic
   </label>
 );
 
-/** The display settings, with stand-ins for the role, god, and state the game doesn't have yet. */
+/** The display settings, with stand-ins for the ground and the state the game doesn't have yet. */
 export const Display = ({ settings, onChange }: DisplayProps) => {
   const set = <Key extends keyof DisplaySettings>(key: Key) => (value: DisplaySettings[Key]) =>
     onChange({ ...settings, [key]: value });
@@ -48,12 +47,6 @@ export const Display = ({ settings, onChange }: DisplayProps) => {
       />
       {in3d && (
         <>
-          <Choice
-            label='God'
-            value={settings.god}
-            choices={godNames.map((name) => [name, name] as const)}
-            onChange={set('god')}
-          />
           <Choice
             label='Ground'
             value={settings.ground}

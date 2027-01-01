@@ -39,6 +39,7 @@ export const createLevel = (width: number, height: number): Level => {
     visible: Array.from({ length: size }, () => false),
     seen: Array.from({ length: size }, () => false),
     traps: [],
+    altars: [],
   };
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
@@ -88,6 +89,10 @@ export const isVisible = (level: Level, x: number, y: number) =>
  */
 export const canStride = (level: Level, fromX: number, fromY: number, toX: number, toY: number) =>
   fromX === toX || fromY === toY || !(isDoor(terrainAt(level, fromX, fromY)) || isDoor(terrainAt(level, toX, toY)));
+
+/** The altar on a tile, if there is one. */
+export const altarAt = (level: Level, x: number, y: number) =>
+  level.altars.find((altar) => altar.x === x && altar.y === y);
 
 /** The trap on a tile, if there is one. */
 export const trapAt = (level: Level, x: number, y: number) =>

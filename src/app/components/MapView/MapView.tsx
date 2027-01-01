@@ -17,8 +17,8 @@ import {
 import type { CommandId, ItemVerb, KeyMap } from '../../keyMap';
 import { entryFor, floorGroup, nothingKey, packGroups, pileGroups, verbGroups } from '../../menus';
 import type { MenuEntry, MenuGroup } from '../../menus';
-import { roles } from '../../../engine';
-import type { RoleId } from '../../../engine';
+import { altarAt, getPlayer, gods, roles } from '../../../engine';
+import type { GodId, RoleId } from '../../../engine';
 import { ringColours, roleColours } from '../../palette';
 import { Menu } from '../Menu/Menu';
 import type { MenuHint } from '../Menu/Menu';
@@ -51,9 +51,10 @@ type MenuModel = {
 /** How much of a menu's height a press of Page Up or Page Down moves it by. */
 const pageShare = 0.8;
 
-const css3dOptions = (display: DisplaySettings, role: RoleId): Css3dOptions => ({
+const css3dOptions = (display: DisplaySettings, role: RoleId, god: GodId | undefined): Css3dOptions => ({
   ...roleColours[roles[role].name][display.ground],
-  ring: ringColours[display.god][display.ground],
+  // The ring of light under the player is their god's colour, or the void's own if they have none.
+  ring: ringColours[god == null ? 'No god' : gods[god].name][display.ground],
   invisible: display.invisible,
   dark: display.ground === 'dark',
 });
@@ -78,19 +79,19 @@ const visionMatrices = {
  */
 export const MapView = ({ keyMap, display, pending, onPending, onVerb, onInspect }: MapViewProps) => {
   const store = useGameStore();
-  const { inventory, floor, character, ending, alert } = useGameSnapshot();
+  const { inventory, floor, character, ending, alert, god } = useGameSnapshot();
   const { role } = character;
   const container = useRef<HTMLDivElement>(null);
   const view = useRef<View | null>(null);
   const css3d = useRef<Css3dView | null>(null);
   const menuBox = useRef<HTMLDivElement>(null);
-  const options = useRef(css3dOptions(display, role));
+  const options = useRef(css3dOptions(display, role, god));
   const { renderer } = display;
 
   useEffect(() => {
-    options.current = css3dOptions(display, role);
+    options.current = css3dOptions(display, role, god);
     css3d.current?.setOptions(options.current);
-  }, [display, role]);
+  }, [display, role, god]);
 
   useEffect(() => {
     if (container.current == null) return undefined;
@@ -185,6 +186,32 @@ export const MapView = ({ keyMap, display, pending, onPending, onVerb, onInspect
         },
       };
     }
+    if (waiting.type === 'pray') {
+      const state = store.getState();
+      const player = getPlayer(state);
+      const altar = altarAt(state.level, player.x, player.y);
+      const own = god == null ? undefined : gods[god].name;
+      const here = altar == null ? undefined : gods[altar.god].name;
+      let lines = ['You have no god. Someone may hear you, or no one.'];
+      if (here != null && own == null) lines = [`You are on an altar to ${here}. To pray here is to take ${here} as your god.`];
+      else if (here != null && here !== own) lines = [`You are on an altar to ${here}. To pray here is to leave ${own} for ${here}, and ${own} will not take it well.`];
+      else if (own != null) lines = [`You will pray to ${own}. A god asked too often, or by one out of favour, is not kind.`];
+      const go = () => {
+        close();
+        store.dispatch({ type: 'pray' });
+      };
+      return {
+        title: 'Pray?',
+        lines,
+        groups: [],
+        hints: [{ keys: 'y', does: 'pray', act: go }, { keys: 'Esc', does: 'do not', act: close }],
+        onEntry: () => undefined,
+        leave: close,
+        onKey: (key) => {
+          if (key === 'y' || key === 'Enter') go();
+        },
+      };
+    }
     if (waiting.type === 'pack') {
       const groups = [...packGroups(inventory), ...floorGroup(floor)];
       return {
@@ -253,7 +280,7 @@ export const MapView = ({ keyMap, display, pending, onPending, onVerb, onInspect
     const id = commandIdForKey(keyMap, key);
     const direction = id == null ? undefined : directionOf(id);
 
-    if (waiting.type === 'item' || waiting.type === 'pile' || waiting.type === 'pack' || waiting.type === 'thing') {
+    if (waiting.type === 'item' || waiting.type === 'pile' || waiting.type === 'pack' || waiting.type === 'thing' || waiting.type === 'pray') {
       // A menu is left only by Escape: a key that means nothing to it is let go by.
       const entry = menu == null ? undefined : entryFor(menu.groups, event.key);
       const box = menuBox.current;
@@ -306,6 +333,7 @@ export const MapView = ({ keyMap, display, pending, onPending, onVerb, onInspect
     else if (id === 'zoomOut') css3d.current?.zoomBy(-1);
     else if (isAimed(id)) onPending({ type: 'direction', use: id });
     else if (id === 'inventory') onPending({ type: 'pack' });
+    else if (id === 'pray') onPending({ type: 'pray' });
     else if (id === 'look') {
       const player = store.getState().actors.find((actor) => actor.id === store.getState().playerId);
       if (player != null) lookAt(player.x, player.y);

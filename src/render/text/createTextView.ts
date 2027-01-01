@@ -67,7 +67,8 @@ export const createTextView = (container: HTMLElement, { rememberedClass }: Text
     // Sight reaches across rows, so a change of sight checks every row; each
     // is rewritten only if what it shows has changed.
     const playerDied = events.some((event) => event.type === 'died' && event.actorId === state.playerId);
-    if (playerDied || events.some((event) => event.type === 'sightChanged' || event.type === 'levelRevealed')) {
+    // A prayer may bring something to the level that no other event tells of.
+    if (playerDied || events.some((event) => event.type === 'sightChanged' || event.type === 'levelRevealed' || event.type === 'prayed')) {
       rows.forEach((_, y) => write(state, y));
       return;
     }

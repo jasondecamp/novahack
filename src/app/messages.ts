@@ -1,4 +1,4 @@
-import { creatureKind, describeItem, isVisible, itemKinds, rankNames, skills, trapKinds } from '../engine';
+import { creatureKind, describeItem, gods, isVisible, itemKinds, rankNames, skills, trapKinds } from '../engine';
 import type { GameEvent, GameState } from '../engine';
 
 const nameOf = (kind: string) => creatureKind(kind)?.name ?? 'something';
@@ -21,7 +21,8 @@ export const alertFor = (events: readonly GameEvent[], state: GameState): { text
   const worse: readonly string[] = ['hungry', 'weak', 'fainting'];
   const told = events.filter((event) =>
     (event.type === 'hunger' && worse.indexOf(event.stage) > worse.indexOf(event.from)) ||
-    event.type === 'fainted' || event.type === 'choked' || event.type === 'sickened');
+    event.type === 'fainted' || event.type === 'choked' || event.type === 'sickened' ||
+    event.type === 'prayed' || event.type === 'joined');
   const text = told.map((event) => describeEvent(event, state)).filter((line) => line != null).join(' ');
   if (text === '') return undefined;
   const hold = told.some((event) => event.type === 'fainted' || (event.type === 'hunger' && event.stage !== 'hungry'));
@@ -220,6 +221,31 @@ export const describeEvent = (event: GameEvent, state: GameState): string | unde
       return `You pass out from hunger, and come round ${event.turns} turns later.`;
     case 'rotted':
       return event.carried ? `The ${describeItem(event.item, lore)} you were carrying have rotted away.` : undefined;
+    case 'prayed': {
+      const god = event.god == null ? undefined : gods[event.god].name;
+      if (god == null || event.outcome === 'ignored') return 'You pray. Nobody answers.';
+      if (event.outcome === 'laughed') return `You pray. ${god} hears you, and laughs.`;
+      if (event.outcome === 'smitten') return `You feel the anger of ${god}. You should not have asked.`;
+      if (event.outcome === 'pleased') return `You pray. You feel that ${god} is well pleased.`;
+      return event.fixed === 'health'
+        ? `You pray. ${god} mends you: you are whole again.`
+        : `You pray. ${god} fills you: your hunger is gone.`;
+    }
+    case 'joined': {
+      const god = gods[event.god];
+      const terms = [god.gift, ...('price' in god ? [god.price] : [])].join(' ');
+      return event.from == null
+        ? `${god.name}, god of ${god.genre}, takes you as a worshipper. ${terms}`
+        : `You turn from ${gods[event.from].name} to ${god.name}, god of ${god.genre}. ${terms}`;
+    }
+    case 'judged':
+      if (event.item.blessing === 'blessed') return 'An amber light flickers over it: it is blessed.';
+      return event.item.blessing === 'cursed' ? 'A black light flickers over it: it is cursed.' : 'Nothing flickers over it: it is neither blessed nor cursed.';
+    case 'offered':
+      if (event.outcome === 'unheeded') return `${gods[event.god].name} is not your god, and takes no notice.`;
+      return event.outcome === 'stale'
+        ? 'Nothing happens. The remains are no longer fresh enough to offer.'
+        : `The remains are consumed in a flash of light. ${gods[event.god].name} is pleased.`;
     case 'refused':
       switch (event.reason) {
         case 'nothingHere':
@@ -242,6 +268,8 @@ export const describeEvent = (event: GameEvent, state: GameState): string | unde
           return 'Something is in the doorway.';
         case 'noTrap':
           return 'You know of no trap there.';
+        case 'noAltar':
+          return 'There is no altar here.';
         case 'cantDisarm':
           return 'There is no taking that apart.';
         default:

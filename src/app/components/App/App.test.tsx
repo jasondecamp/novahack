@@ -416,6 +416,61 @@ describe('App', () => {
     expect(statusValue('Turn')).toBe('5');
   });
 
+  it('asks before praying, says whose altar is underfoot, and shows the god taken', async () => {
+    const user = userEvent.setup();
+    const state = withLevel(createGame({ seed: 5 }), testRoom, 1, 1);
+    state.level.altars.push({ x: 2, y: 1, god: 'morrowgast' });
+    getPlayer(state).hp = 2;
+    render(<App game={state} random={random} />);
+    expect(statusValue('God')).toBe('None');
+    await user.click(map());
+
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByText('There is an altar to Morrowgast here.')).toBeInTheDocument();
+
+    // A slip of the hand prays to nobody.
+    await user.keyboard('p');
+    expect(menu()).toHaveAccessibleName('Pray?');
+    expect(menu()).toHaveTextContent('To pray here is to take Morrowgast as your god.');
+    await user.keyboard('{Escape}');
+    noMenu();
+    expect(statusValue('Turn')).toBe('1');
+
+    await user.keyboard('py');
+    noMenu();
+    expect(statusValue('God')).toBe('Morrowgast');
+    expect(statusValue('Health')).toBe('24 of 24');
+    // It is said in the log and over the map both.
+    expect(screen.getByRole('list', { name: 'Messages' })).toHaveTextContent('Morrowgast, god of horror, takes you as a worshipper. The dead leave more behind');
+    expect(screen.getByRole('alert')).toHaveTextContent('Morrowgast mends you');
+    expect(statusValue('Turn')).toBe('4');
+  });
+
+  it('shows on an altar whether a thing dropped there is blessed or cursed, and offers remains there', async () => {
+    const user = userEvent.setup();
+    const state = withLevel(createGame({ seed: 5 }), testRoom, 1, 1);
+    state.level.altars.push({ x: 1, y: 1, god: 'aelthara' });
+    state.faith = { god: 'aelthara', favour: 0, wait: 0 };
+    giveItem(state, 'dagger', { blessing: 'blessed' });
+    render(<App game={state} random={random} />);
+    await user.click(map());
+
+    await user.keyboard('da');
+    expect(screen.getByText('An amber light flickers over it: it is blessed.')).toBeInTheDocument();
+    await user.keyboard('w');
+    expect(within(menu()).getByRole('button', { name: '1 blessed dagger' })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+
+    await user.keyboard('o');
+    noMenu();
+    expect(screen.getByText('You have no remains to offer.')).toBeInTheDocument();
+    placeItem(state, 'remains', 1, 1, { of: 'hollowRat', died: state.time });
+    await user.keyboard('[Period]o');
+    expect(menu()).toHaveAccessibleName('Offer which?');
+    await user.keyboard('1');
+    expect(screen.getByText('The remains are consumed in a flash of light. Aelthara is pleased.')).toBeInTheDocument();
+  });
+
   it('looks through the pack in a menu, and closely at one thing, acting on it by its verb\'s key', async () => {
     const user = userEvent.setup();
     const state = withLevel(createGame({ seed: 5 }), testRoom, 1, 1);

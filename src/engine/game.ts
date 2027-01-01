@@ -5,13 +5,15 @@ import {
 import type { AttributeName, SkillId } from './character';
 import { creatureKind } from './creatures';
 import { generateLevel, lastDepth } from './generate';
+import { devotionOf, godIds } from './gods';
+import type { GodId } from './gods';
 import { itemKinds, letterFor, mealOf, throwRange } from './items';
 import type { CarriedItem, Item, ItemId } from './items';
 import {
-  blocksWay, canStride, findTerrain, inBounds, isDoor, isFixed, isShut, isSolid, isVisible, setTerrain, terrainAt, tileIndex,
+  altarAt, blocksWay, canStride, findTerrain, inBounds, isDoor, isFixed, isShut, isSolid, isVisible, setTerrain, terrainAt, tileIndex,
   trapAt,
 } from './level';
-import { populateLevel, spawnCreature } from './populate';
+import { kindsFor, makeCreature, populateLevel, spawnCreature } from './populate';
 import { createStream, nextRandom, randomInt } from './rng';
 import type { RngState } from './rng';
 import { lookFrom, sightRadius } from './sight';
@@ -55,10 +57,12 @@ const avoidOdds = 5;
  * and a trap one time in 8 (NetHack's figures), for someone of middling
  * wisdom. Each point of wisdom over or under ten is a tenth more or less.
  */
-const findOdds = { way: 1 / 7, trap: 1 / 8 } as const;
+const findOdds = { way: 7, trap: 8 } as const;
 /** The chance a kick breaks a door in, and of taking a trap apart, before strength and dexterity have their say. */
 const kickChance = 0.3;
 const disarmChance = 0.4;
+/** What each point of luck adds to or takes from both. */
+const luckShare = 0.02;
 /** A trap that is fumbled goes off one time in this many. */
 const fumbleOdds = 3;
 
@@ -83,6 +87,29 @@ const sickDamage = { off: [1, 8], tainted: [6, 15] } as const;
 /** How long the remains of something quick quicken whoever eats them, in game time. */
 const quickenTime = 2000;
 
+/** The least and most luck there is, either way from nothing. */
+const luckiest = 10;
+/** Luck moves a point back toward nothing every this many turns: sooner for one who holds the glyph or is out of favour (NetHack's figures). */
+const luckDrift = { usual: 600, hasty: 300 } as const;
+/**
+ * Prayer. A god answers only when `start` turns and more have passed since
+ * the last time, or from the beginning; someone in trouble may ask when there
+ * are fewer than `trouble` turns still to go (NetHack's figure). An answer
+ * sets the wait to between `least` and `most`. Praying takes `turns`, and
+ * praying too soon costs `luck` and `favour`.
+ */
+const prayer = { start: 300, trouble: 200, least: 50, most: 1000, turns: 3, luck: 3, favour: 5 } as const;
+/**
+ * One with no god who prays is heard by their role's god this often and by
+ * another this often, and is granted what they ask this often, with so much
+ * more or less for each point of luck.
+ */
+const unsworn = { own: 0.8, other: 0.1, granted: 0.8, perLuck: 0.02 } as const;
+/** Remains are fit to offer for this many turns (NetHack's figure), and each point of what they are worth takes this many turns off the wait to pray again. */
+const offering = { fresh: 50, perWorth: 12 } as const;
+/** How much likelier a worshipper of the god of fantasy is to find a thing better regarded, for each step of devotion. */
+const blessedShare = 0.1;
+
 /** What a level of nutrition means for the player. */
 export const hungerStage = (nutrition: number): HungerStage => {
   if (nutrition > hunger.satiated) return 'satiated';
@@ -90,6 +117,24 @@ export const hungerStage = (nutrition: number): HungerStage => {
   if (nutrition >= hunger.weak) return 'hungry';
   return nutrition >= 0 ? 'weak' : 'fainting';
 };
+
+const changeLuck = (state: GameState, by: number) => {
+  state.luck = Math.max(-luckiest, Math.min(luckiest, state.luck + by));
+};
+
+// A roll from nothing up to but not including `most`, tilted by luck: the
+// lucky roll low. This is NetHack's sum: a third of the luck for a small
+// roll and all of it for a large one, and now and then no tilt at all.
+const lucky = (state: GameState, most: number) => {
+  const rng = state.streams.play;
+  const tilt = most <= 15 ? Math.round(state.luck / 3) : state.luck;
+  const roll = randomInt(rng, 0, most);
+  if (tilt === 0 || randomInt(rng, 0, 37 + Math.abs(tilt)) === 0) return roll;
+  return Math.max(0, Math.min(most - 1, roll - tilt));
+};
+
+// How devoted the player is to a god, from 1 to 3, or nothing if it is not theirs or they are out of favour with it.
+const devotion = (state: GameState, god: GodId) => (state.faith.god === god ? devotionOf(state.faith.favour) : 0);
 
 // The player's attributes as they count just now: the weak with hunger are less strong.
 const attributesNow = (state: GameState) => {
@@ -189,10 +234,11 @@ export const fighting = (state: GameState, actor: Actor) => {
       most += Math.floor(level / 3);
     }
   }
-  least = Math.max(1, least + damageBonus(attributes));
-  most = Math.max(least, most + damageBonus(attributes));
+  // The god of science fiction has no use for a blow in hand.
+  least = Math.max(1, least + damageBonus(attributes) - devotion(state, 'zenaris'));
+  most = Math.max(least, most + damageBonus(attributes) - devotion(state, 'zenaris'));
   if (armour != null && armourKind?.class === 'armour') {
-    evasion += Math.max(0, armourKind.evasion + armour.tier) + favour[armour.blessing] + skills.armour;
+    evasion += Math.max(0, armourKind.evasion + armour.tier) + favour[armour.blessing] + skills.armour + devotion(state, 'harkwright');
   }
   if (has(state, 'thickHide')) evasion += 1;
   if (has(state, 'thinSkin')) evasion -= 1;
@@ -387,6 +433,15 @@ const fade = (items: readonly Item[], now: number) => {
 const rottedAway = (item: Item, now: number) =>
   item.kind === 'remains' && now - (item.died ?? now) > rotAwayTurns * actionTime;
 
+// A thing that comes the way of a worshipper of the god of fantasy may be
+// the better regarded for it: a cursed one not cursed, a plain one blessed.
+const wellRegarded = (state: GameState, item: Item, rng: RngState) => {
+  const share = blessedShare * devotion(state, 'aelthara');
+  if (share === 0 || nextRandom(rng) >= share) return;
+  if (item.blessing === 'cursed') item.blessing = 'uncursed';
+  else item.blessing = 'blessed';
+};
+
 // Moves the player to another level. The one they leave is kept as it is,
 // creatures and all, and nothing on it moves until they come back. A level
 // they have been to before is brought back; one they haven't is made. One
@@ -428,6 +483,8 @@ const changeLevel = (state: GameState, depth: number, from: 'above' | 'below', f
     state.actors = [player, ...creatures];
     state.items = stockLevel(state.seed, depth, made.level, state.nextItemId, roles[state.character.role].favours, made.closets);
     state.nextItemId += state.items.length;
+    const regard = createStream(state.seed, `gift:${depth}`);
+    state.items.forEach((item) => wellRegarded(state, item, regard));
     outfit(state, creatures, createStream(state.seed, `gear:${depth}`));
     state.refilledHere = false;
   }
@@ -545,6 +602,8 @@ export const createGame = (options: GameOptions): GameState => {
     lore: createLore(seed),
     effects: { quickUntil: 0, slowUntil: 0 },
     nutrition: hunger.start,
+    luck: 0,
+    faith: { favour: 0, wait: prayer.start },
     floors: {},
     fallen: {},
     playerId: player.id,
@@ -588,7 +647,9 @@ const makeNoise = (state: GameState, x: number, y: number, reach: number, events
 
 // The noise of something the player does that care can quieten.
 const makeQuietNoise = (state: GameState, player: Actor, reach: number, events: GameEvent[]) => {
-  makeNoise(state, player.x, player.y, quietened(reach, state.growth.skills.stealth), events);
+  // The god of noir keeps its own quiet, and the god of steampunk's clatter.
+  const stealth = state.growth.skills.stealth + devotion(state, 'corvane') - devotion(state, 'harkwright');
+  makeNoise(state, player.x, player.y, quietened(reach, stealth), events);
 };
 
 // What a creature leaves where it dies: everything it had picked up, what it
@@ -603,9 +664,13 @@ const leave = (state: GameState, creature: Actor, events: GameEvent[]) => {
   if (creature.kind === 'atrament') make({ kind: 'glyph', tier: 0, blessing: 'uncursed' });
   // A level drawn by hand holds only what was put there.
   const placed = kind != null && kind.weight > 0 && state.level.closed !== true;
-  if (placed && randomInt(state.streams.play, 0, dropOdds) === 0) {
-    const drop = rollDrop(state.streams.play, state.depth, roles[state.character.role].favours, kind.small === true);
+  // The god of horror's own find more on the dead, and better: as if they were that much further down.
+  const grim = devotion(state, 'morrowgast');
+  if (placed && randomInt(state.streams.play, 0, dropOdds - grim) === 0) {
+    const drop = rollDrop(state.streams.play, state.depth + grim, roles[state.character.role].favours, kind.small === true);
     if (drop != null) make(drop);
+    const made = left.at(-1);
+    if (drop != null && made != null) wellRegarded(state, made, state.streams.play);
   }
   // Its remains, if it is a thing that leaves any. Whatever shape it died in, they are its own.
   const remains = kind?.remains;
@@ -646,6 +711,8 @@ const hurt = (
   makeNoise(state, defender.x, defender.y, loudness.death, events, true);
   if (attacker !== player) return;
   state.kills += 1;
+  // A god is pleased by what its worshipper puts down.
+  if (state.faith.god != null) state.faith.favour += 1;
   if (has(state, 'feeding')) player.hp = Math.min(player.maxHp, player.hp + 2);
   gainExperience(state, player, creatureKind(defender.kind)?.experience ?? 0, events);
 };
@@ -819,7 +886,7 @@ const drink = (state: GameState, player: Actor, item: CarriedItem, events: GameE
   let amount: number;
   let plain = true;
   if (kind.effect === 'mend') {
-    amount = Math.min(player.maxHp - player.hp, 8 + by * 4);
+    amount = Math.min(player.maxHp - player.hp, Math.max(1, 8 + by * 4 - 2 * devotion(state, 'morrowgast')));
     player.hp += amount;
     plain = amount > 0;
   } else if (kind.effect === 'blot') {
@@ -912,7 +979,7 @@ const burst = (state: GameState, player: Actor, item: Item, x: number, y: number
       }
       const caught = actorAt(state, bx, by);
       if (caught == null) continue;
-      const damage = randomInt(state.streams.play, kind.blast[0], kind.blast[1] + 1);
+      const damage = randomInt(state.streams.play, kind.blast[0], kind.blast[1] + 1) + 2 * devotion(state, 'harkwright');
       events.push({
         type: 'attacked',
         attackerId: player.id,
@@ -940,7 +1007,8 @@ const burst = (state: GameState, player: Actor, item: Item, x: number, y: number
 const hurl = (state: GameState, player: Actor, item: CarriedItem, dx: Step, dy: Step, events: GameEvent[]) => {
   const kind = itemKinds[item.kind];
   const rng = state.streams.play;
-  const range = throwRange(item.kind, attributesNow(state).strength);
+  const flung = devotion(state, 'zenaris');
+  const range = throwRange(item.kind, attributesNow(state).strength) + flung;
   let { x, y } = player;
   let struck: Actor | undefined;
   for (let flown = 0; flown < range && struck == null; flown += 1) {
@@ -965,7 +1033,7 @@ const hurl = (state: GameState, player: Actor, item: CarriedItem, dx: Step, dy: 
     const [least, most] = kind.class === 'weapon'
       ? [Math.max(1, kind.damage[0] + item.tier), Math.max(1, kind.damage[1] + item.tier)]
       : thrownKnock;
-    const damage = hit ? randomInt(rng, least, most + 1) : 0;
+    const damage = hit ? randomInt(rng, least, most + 1) + flung : 0;
     events.push({
       type: 'attacked',
       attackerId: player.id,
@@ -1068,6 +1136,144 @@ const eat = (state: GameState, player: Actor, id: number, events: GameEvent[]): 
   };
 };
 
+// What the player is in that a god would put right: the worst of it first.
+const troubleOf = (state: GameState, player: Actor): 'health' | 'hunger' | undefined => {
+  if (player.hp < 6 || player.hp * 7 < player.maxHp) return 'health';
+  const stage = hungerStage(state.nutrition);
+  return stage === 'weak' || stage === 'fainting' ? 'hunger' : undefined;
+};
+
+// A god takes the player as its own. Whatever favour they had was with another.
+const join = (state: GameState, god: GodId, events: GameEvent[]) => {
+  const from = state.faith.god;
+  state.faith.god = god;
+  state.faith.favour = 0;
+  events.push({ type: 'joined', god, ...(from == null ? {} : { from }) });
+};
+
+// A god turns on the player: their luck goes, and their favour; what they
+// hold and wear is cursed; and something is set on them from close by.
+const smite = (state: GameState, player: Actor, god: GodId, events: GameEvent[]) => {
+  events.push({ type: 'prayed', god, outcome: 'smitten' });
+  changeLuck(state, -prayer.luck);
+  state.faith.favour = Math.min(0, state.faith.favour) - prayer.favour;
+  (['weapon', 'armour'] as const).forEach((slot) => {
+    const item = equippedItem(state, slot);
+    if (item == null || item.blessing === 'cursed') return;
+    item.blessing = 'cursed';
+    events.push({ type: 'bound', item, slot });
+  });
+  const beside = strides.flatMap((dy) => strides.map((dx) => ({ x: player.x + dx, y: player.y + dy })))
+    .filter(({ x, y }) => canStand(state, x, y));
+  const where = beside[randomInt(state.streams.play, 0, beside.length)];
+  const kinds = kindsFor(state.depth, state.growth.level);
+  const kind = kinds[randomInt(state.streams.play, 0, kinds.length)];
+  if (where == null || kind == null) return;
+  const sent = makeCreature(state.nextActorId, kind, where.x, where.y);
+  state.nextActorId += 1;
+  sent.readyAt = player.readyAt;
+  sent.aware = true;
+  state.actors.push(sent);
+};
+
+// Praying. One who has a god is answered if they are in favour, their luck
+// is not bad, and enough time has passed since the last prayer, or nearly
+// enough if they are in trouble; otherwise they are smitten. On another
+// god's altar, it is that god they go over to, and the one they leave
+// smites them. One who has no god is taken in by the god of an altar they
+// pray on, and anywhere else may be heard by their role's god, or by another,
+// or by none.
+const pray = (state: GameState, player: Actor, events: GameEvent[]) => {
+  const { faith } = state;
+  const rng = state.streams.play;
+  const altar = altarAt(state.level, player.x, player.y);
+  const need = troubleOf(state, player);
+  const wait = () => randomInt(rng, prayer.least, prayer.most + 1);
+  const answer = (god: GodId) => {
+    if (need === 'health') player.hp = player.maxHp;
+    if (need === 'hunger') state.nutrition = hunger.start;
+    faith.wait = wait();
+    events.push({ type: 'prayed', god, outcome: need == null ? 'pleased' : 'granted', ...(need == null ? {} : { fixed: need }) });
+  };
+
+  if (faith.god == null) {
+    if (altar != null) {
+      join(state, altar.god, events);
+      answer(altar.god);
+    } else if (faith.wait > 0) {
+      events.push({ type: 'prayed', outcome: 'ignored' });
+    } else {
+      const who = nextRandom(rng);
+      const own = roles[state.character.role].god;
+      const others = godIds.filter((id) => id !== own);
+      const other = who < unsworn.own + unsworn.other ? others[randomInt(rng, 0, others.length)] : undefined;
+      const god = who < unsworn.own ? own : other;
+      // Heard or not, there is no asking again at once.
+      faith.wait = wait();
+      if (god == null) {
+        events.push({ type: 'prayed', outcome: 'ignored' });
+      } else if (nextRandom(rng) < unsworn.granted + state.luck * unsworn.perLuck) {
+        join(state, god, events);
+        answer(god);
+      } else {
+        events.push({ type: 'prayed', god, outcome: 'laughed' });
+      }
+    }
+    return prayer.turns;
+  }
+
+  if (altar != null && altar.god !== faith.god) {
+    smite(state, player, faith.god, events);
+    join(state, altar.god, events);
+    faith.wait = wait();
+    return prayer.turns;
+  }
+  const soonEnough = faith.wait < (need == null ? 1 : prayer.trouble);
+  if (state.luck >= 0 && faith.favour >= 0 && soonEnough) answer(faith.god);
+  else smite(state, player, faith.god, events);
+  return prayer.turns;
+};
+
+// Offering remains on an altar of the player's own god, while they are
+// fresh. The god is the better disposed for it: more favour, less of a wait
+// to pray again, and bad luck eased, or good luck added once there is no
+// wait left. These are NetHack's effects, in round figures.
+const offer = (state: GameState, player: Actor, id: number, events: GameEvent[]) => {
+  const altar = altarAt(state.level, player.x, player.y);
+  const held = carried(state, id);
+  const item = held ?? state.items.find((other) => other.id === id && other.x === player.x && other.y === player.y);
+  if (altar == null || item == null || item.kind !== 'remains') {
+    let reason: 'noAltar' | 'notCarried' | 'wrongKind' = 'wrongKind';
+    if (altar == null) reason = 'noAltar';
+    else if (item == null) reason = 'notCarried';
+    events.push({ type: 'refused', reason });
+    return 0;
+  }
+  const told = (outcome: 'accepted' | 'stale' | 'unheeded') =>
+    events.push({ type: 'offered', item, x: player.x, y: player.y, god: altar.god, outcome });
+  const { faith } = state;
+  if (faith.god !== altar.god) {
+    told('unheeded');
+    return 1;
+  }
+  if (state.time - (item.died ?? 0) > offering.fresh * actionTime) {
+    told('stale');
+    return 1;
+  }
+  if (held != null) consume(state, held);
+  else state.items = state.items.filter((other) => other !== item);
+  const worth = (creatureKind(item.of ?? '')?.toughness ?? 0) + 1;
+  faith.favour += worth;
+  if (faith.wait > 0) {
+    faith.wait = Math.max(0, faith.wait - offering.perWorth * worth);
+    if (state.luck < 0) state.luck = faith.wait === 0 ? 0 : state.luck + 1;
+  } else {
+    changeLuck(state, 1);
+  }
+  told('accepted');
+  return 1;
+};
+
 // What the player's command does. Returns how many actions' worth of time it
 // took: walking into a wall, or asking for what can't be done, takes none,
 // and neither does choosing how to grow. What takes more than one turn, and
@@ -1144,27 +1350,26 @@ const act = (state: GameState, player: Actor, command: Command, events: GameEven
 
   if (command.type === 'search') {
     // Every hidden thing on the eight tiles around has its own chance of being found.
-    const { wisdom } = state.growth.attributes;
-    const keen = Math.min(2, Math.max(0.5, 1 + (wisdom - 10) / 10));
+    // Luck tilts each, and the god of noir's own look harder.
+    const keen = devotion(state, 'corvane');
     let found = 0;
     strides.forEach((dy) => strides.forEach((dx) => {
       const x = player.x + dx;
       const y = player.y + dy;
       const terrain = terrainAt(state.level, x, y);
       const trap = trapAt(state.level, x, y);
-      if ((terrain === 'hiddenDoor' || terrain === 'hiddenPassage') && nextRandom(state.streams.play) < findOdds.way * keen) {
+      if ((terrain === 'hiddenDoor' || terrain === 'hiddenPassage') && lucky(state, findOdds.way - keen) === 0) {
         alter(state, x, y, terrain === 'hiddenDoor' ? 'doorClosed' : 'floor', events);
         events.push({ type: 'found', what: terrain === 'hiddenDoor' ? 'door' : 'passage', x, y });
         found += 1;
       }
-      if (trap != null && !trap.found && nextRandom(state.streams.play) < findOdds.trap * keen) {
+      if (trap != null && !trap.found && lucky(state, findOdds.trap - keen) === 0) {
         trap.found = true;
         events.push({ type: 'found', what: 'trap', x, y, trap: trap.kind });
         found += 1;
       }
     }));
     if (found === 0) events.push({ type: 'searched' });
-    else exercise(state, player, 'wisdom', events);
     return 1;
   }
 
@@ -1179,7 +1384,7 @@ const act = (state: GameState, player: Actor, command: Command, events: GameEven
         events.push({ type: 'refused', reason: 'noDoor' });
         return 0;
       }
-      const chance = kickChance + (attributesNow(state).strength - 10) * 0.03;
+      const chance = kickChance + (attributesNow(state).strength - 10) * 0.03 + state.luck * luckShare;
       const broke = nextRandom(state.streams.play) < Math.min(0.8, Math.max(0.1, chance));
       events.push({ type: 'kicked', x, y, broke });
       makeNoise(state, x, y, loudness.fight, events);
@@ -1211,7 +1416,7 @@ const act = (state: GameState, player: Actor, command: Command, events: GameEven
       events.push({ type: 'refused', reason: 'cantDisarm' });
       return 0;
     }
-    const chance = disarmChance + (state.growth.attributes.dexterity - 10) * 0.04;
+    const chance = disarmChance + (state.growth.attributes.dexterity - 10) * 0.04 + state.luck * luckShare;
     const failed = nextRandom(state.streams.play) >= Math.min(0.9, Math.max(0.1, chance));
     events.push({ type: 'disarmed', trap: trap.kind, x, y, failed });
     exercise(state, player, 'dexterity', events);
@@ -1290,6 +1495,8 @@ const act = (state: GameState, player: Actor, command: Command, events: GameEven
   }
 
   if (command.type === 'eat') return eat(state, player, command.item, events);
+  if (command.type === 'pray') return pray(state, player, events);
+  if (command.type === 'offer') return offer(state, player, command.item, events);
 
   // What is left acts on something the player carries.
   // A thing lying where the player stands can be drunk, read, wielded, or worn
@@ -1327,9 +1534,15 @@ const act = (state: GameState, player: Actor, command: Command, events: GameEven
     const slot = slotOf(state, item);
     if (slot != null && !unequip(state, slot, events)) return 1;
     consume(state, item);
-    const dropped: Item = { id: item.id, kind: item.kind, tier: item.tier, blessing: item.blessing, x: player.x, y: player.y };
+    const { letter: _letter, ...loose } = item;
+    const dropped: Item = { ...loose, x: player.x, y: player.y };
     state.items.push(dropped);
     events.push({ type: 'dropped', item: dropped, x: player.x, y: player.y });
+    // An altar shows how the gods regard what is laid on it.
+    if (altarAt(state.level, player.x, player.y) != null && dropped.judged !== true) {
+      dropped.judged = true;
+      events.push({ type: 'judged', item: dropped, x: player.x, y: player.y });
+    }
     return 1;
   }
 
@@ -1383,7 +1596,7 @@ const wayFor = (creature: Actor): DoorCost => {
 };
 
 /** The commands that handle a thing, which makes a little noise. */
-const handling: ReadonlySet<Command['type']> = new Set(['pickUp', 'drop', 'drink', 'read', 'wield', 'wear', 'takeOff', 'eat']);
+const handling: ReadonlySet<Command['type']> = new Set(['pickUp', 'drop', 'drink', 'read', 'wield', 'wear', 'takeOff', 'eat', 'offer']);
 
 // Takes a step along the shortest way round to a place, if the creature is
 // more than `stop` steps from it and no more than `reach`. Says whether it
@@ -1670,6 +1883,11 @@ export const step = (state: GameState, command: Command): GameEvent[] => {
       });
     }
     spawnOver(state, player, since(actionTime));
+    const turns = since(actionTime);
+    state.faith.wait = Math.max(0, state.faith.wait - turns);
+    // Luck, good or bad, wears off.
+    const span = (holdsGlyph(state) || state.faith.favour < 0 ? luckDrift.hasty : luckDrift.usual) * actionTime;
+    if (since(span) > 0) state.luck -= Math.sign(state.luck);
     rot(state, player, events);
     starve(state, player, since(actionTime), fed, events);
   }

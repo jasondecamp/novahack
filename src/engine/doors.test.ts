@@ -147,10 +147,11 @@ describe('searching', () => {
     expect(at(state)).toBe('hiddenDoor');
   });
 
-  it('finds a trap, and goes better for the wise', () => {
-    const found = (wisdom: number) => {
+  it('finds a trap, and goes better for the lucky, whatever their wisdom', () => {
+    const found = (luck: number, wisdom = 10) => {
       const state = inRooms('S');
       state.growth.attributes.wisdom = wisdom;
+      state.luck = luck;
       let count = 0;
       for (let search = 0; search < 400; search += 1) {
         setTerrain(state.level, 4, 1, 'hiddenDoor');
@@ -159,11 +160,12 @@ describe('searching', () => {
       }
       return count;
     };
-    const plain = found(10);
+    const plain = found(0);
     // One search in seven for the door and one in eight for the trap: about 107 finds in 400 searches.
     expect(plain).toBeGreaterThan(70);
     expect(plain).toBeLessThan(150);
-    expect(found(18)).toBeGreaterThan(plain);
-    expect(found(4)).toBeLessThan(plain);
+    expect(found(9)).toBeGreaterThan(plain);
+    expect(found(-9)).toBeLessThan(plain);
+    expect(found(0, 18)).toBe(plain);
   });
 });

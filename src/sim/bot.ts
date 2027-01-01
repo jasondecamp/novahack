@@ -51,6 +51,9 @@ const firstStepTo = (state: GameState, wanted: (x: number, y: number) => boolean
   return undefined;
 };
 
+/** The turn before which the bot does not pray, and how many turns it leaves between prayers. */
+const prayEvery = { first: 300, again: 1000 } as const;
+
 /** How long after a death the bot still counts the remains as fresh, in game time. */
 const freshTime = 3000;
 
@@ -76,6 +79,8 @@ export const createBot = () => {
   const stuck = new Set<'weapon' | 'armour'>();
   let tried: { slot: 'weapon' | 'armour'; item: number } | undefined;
   let lastSeen: { x: number; y: number; depth: number } | undefined;
+  // The turn it last prayed on.
+  let lastPrayed = -Infinity;
   // The advances it has asked for, so that one that was refused isn't asked for again at that rank.
   const triedSkills = new Set<string>();
 
@@ -164,6 +169,15 @@ export const createBot = () => {
         tried = { slot, item: best.id };
         return { type: slot === 'weapon' ? 'wield' : 'wear', item: best.id };
       }
+    }
+
+    // It prays when it is badly hurt, as a player would who had counted the
+    // turns since they last did: not in the first few hundred, and not again
+    // for a long while after.
+    const turn = state.time / 100;
+    if (player.hp * 7 < player.maxHp && turn > prayEvery.first && turn - lastPrayed > prayEvery.again) {
+      lastPrayed = turn;
+      return { type: 'pray' };
     }
 
     // It eats when it is hungry and not before, and only what was made to be eaten.
