@@ -140,7 +140,7 @@ export type GameState = {
   cheated: boolean;
   /**
    * Set when the run has ended: in death, with the kind of creature that did
-   * it, or of trap; in getting out with the glyph; or in the player giving it up.
+   * it, or of trap, or of thing that burst; in getting out with the glyph; or in the player giving it up.
    */
   over?: { outcome: 'died'; killedBy: string } | { outcome: 'won' } | { outcome: 'abandoned' };
 };
@@ -168,8 +168,8 @@ export type Command =
   | { type: 'wield'; item: number }
   | { type: 'wear'; item: number }
   | { type: 'takeOff'; item: number }
-  /** Use a blasting charge, thrown that way. */
-  | { type: 'blast'; item: number; dx: Step; dy: Step }
+  /** Throw a thing that way. */
+  | { type: 'throw'; item: number; dx: Step; dy: Step }
   /** Spend a skill point on a skill that has been used enough. */
   | { type: 'advance'; skill: SkillId }
   /** Spend an attribute point. */
@@ -188,6 +188,12 @@ export type GameEvent =
   | { type: 'sightChanged' }
   /** A sound was made at `x`, `y`, carrying `reach` steps along open ground. */
   | { type: 'noise'; x: number; y: number; reach: number }
+  /** A thing was thrown, and flew from one tile to another. */
+  | { type: 'thrown'; item: Item; fromX: number; fromY: number; toX: number; toY: number }
+  /** A thrown thing came to rest on a tile. */
+  | { type: 'landed'; item: Item; x: number; y: number }
+  /** A thrown vial broke where it struck, and what was in it is lost. */
+  | { type: 'shattered'; item: Item; x: number; y: number }
   /** A charge burst, centred on `x`, `y`, reaching `radius` tiles each way. */
   | { type: 'blasted'; x: number; y: number; radius: number }
   /** The player struck something that had not noticed them. */

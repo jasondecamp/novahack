@@ -67,6 +67,7 @@ export const describeEvent = (event: GameEvent, state: GameState): string | unde
     case 'resisted':
       return 'This wall will not break.';
     case 'attacked':
+      if (event.attackerId === playerId && event.defenderId === playerId) return `The blast catches you for ${event.damage}.`;
       if (event.attackerId === playerId) {
         return event.hit
           ? `You hit the ${nameOf(event.defenderKind)} for ${event.damage}.`
@@ -79,6 +80,10 @@ export const describeEvent = (event: GameEvent, state: GameState): string | unde
       return event.actorId === playerId ? 'You die.' : `The ${nameOf(event.kind)} is no more.`;
     case 'ambushed':
       return 'It never saw you coming.';
+    case 'thrown':
+      return `You throw the ${describeItem(event.item, lore)}.`;
+    case 'shattered':
+      return isVisible(state.level, event.x, event.y) ? 'The vial shatters, and the ink is lost.' : 'You hear glass break.';
     case 'blasted':
       return 'The charge bursts.';
     case 'gainedLevel':

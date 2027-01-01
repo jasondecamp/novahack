@@ -10,8 +10,8 @@ export {
 } from './game';
 export { generateLevel, lastDepth, levelSize } from './generate';
 export {
-  describeItem, inkColours, itemColour, itemGlyphs, itemIds, itemKind, itemKinds, itemLetters, letterFor, pageHeadings, stacksWith, tierName,
-  tiers,
+  describeItem, inkColours, itemColour, itemGlyphs, itemIds, itemKind, itemKinds, itemLetters, letterFor, pageHeadings, stacksWith, throwRange,
+  tierName, tiers,
 } from './items';
 export {
   apparent, blocksWay, canStride, findTerrain, inBounds, isDoor, isFixed, isSeen, isShut, isSolid, isVisible, parseLevel,

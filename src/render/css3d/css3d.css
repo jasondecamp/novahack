@@ -311,6 +311,44 @@
   font-weight: 700;
 }
 
+/* A thing in flight, from the hand that threw it to where it lands. */
+.nh-shot {
+  position: absolute;
+  left: 0;
+  top: 0;
+  text-align: center;
+  font-weight: 700;
+  transform-origin: 50% 100%;
+  pointer-events: none;
+  transition-duration: 0.18s;
+  transition-property: transform;
+  transition-timing-function: linear;
+}
+
+/* Smoke: a character on each tile a burst covers, standing as an actor
+   does. The view changes its shape frame by frame; each frame has a colour
+   here, from the flash through the fire to the thinning smoke. */
+.nh-puff {
+  position: absolute;
+  left: 0;
+  top: 0;
+  text-align: center;
+  font-weight: 800;
+  transform-origin: 50% 100%;
+  pointer-events: none;
+}
+
+.nh-puff[hidden] {
+  display: none;
+}
+
+.nh-puff-0 { color: var(--nh-thing-gold); }
+.nh-puff-1 { color: var(--nh-thing-powder); }
+.nh-puff-2 { color: var(--nh-thing-vermilion); }
+.nh-puff-3 { color: var(--nh-ink); opacity: 0.6; font-weight: 600; }
+.nh-puff-4 { color: var(--nh-ink); opacity: 0.4; font-weight: 400; }
+.nh-puff-5 { color: var(--nh-ink); opacity: 0.2; font-weight: 400; }
+
 /* A thing floats over the tile it lies on, the size of a creature, bobbing
    gently about the height a creature stands at. Its weight is its quality and its colour what it is made
    of. It gives way entirely to whoever stands on its tile, and one that is
@@ -599,6 +637,7 @@
   }
 
   .nh-thing,
+  .nh-shot,
   .nh-doorway .nh-leaf {
     transition-duration: 0s;
   }

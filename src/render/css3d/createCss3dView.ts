@@ -57,6 +57,11 @@ const usualDotRise = 0.31;
 const fallTime = 650;
 /** How thick a door is, and the sill under it, as a share of the tile it crosses. */
 const doorThickness = 0.4;
+/** How long a thrown thing is in the air, after which it is cleared off. */
+const flightTime = 180;
+/** The shapes a tile of smoke goes through, from the flash to the last wisp, and how long each lasts. */
+const smoke = ['*', '#', '%', '~', ':', '.'] as const;
+const smokeFrame = 90;
 /** How long a creature takes to change shape: its letter sinks flat, and the new one rises. */
 const morphTime = 500;
 /** A level fits the stage when it fills this share of its width; the rest allows for perspective. */
@@ -118,6 +123,8 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
   // The topmost thing on each tile that has any, by the thing's id.
   const things = new Map<number, HTMLElement>();
   // The doors the player knows of, by the tile each is on.
+  // The clouds still burning, by the timer each is waiting on, so that they can be put out.
+  const timers = new Set<ReturnType<typeof setTimeout>>();
   const doors = new Map<number, { element: HTMLElement; leaves: HTMLElement[]; across: boolean }>();
 
   // How wide one character of the map's font is, as a share of its size.
@@ -287,6 +294,48 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
       const actor = current?.actors.find((candidate) => candidate.id === id);
       if (actor != null && actors.get(id) === element) element.textContent = actor.glyph;
     }, morphTime / 2));
+  };
+
+  // A cloud of smoke, drawn the way the genre draws one: a character on every
+  // tile it covers, each changing through a few shapes as it burns out and
+  // thins. It starts at the middle and the tiles further out follow a frame
+  // behind, so it is seen to spread. It is for anything that bursts.
+  const puff = (state: GameState, x: number, y: number, radius: number, after = 0) => {
+    const tiles: { element: HTMLElement; late: number }[] = [];
+    let frame = 0;
+    const tick = () => {
+      timers.delete(timer);
+      if (frame === 0) {
+        for (let dy = -radius; dy <= radius; dy += 1) {
+          for (let dx = -radius; dx <= radius; dx += 1) {
+            if (!knowledgeOf(state, x + dx, y + dy).known) continue;
+            const element = makeActor();
+            element.className = 'nh-puff';
+            element.hidden = true;
+            stand(element, x + dx, y + dy);
+            tiles.push({ element, late: Math.max(Math.abs(dx), Math.abs(dy)) });
+          }
+        }
+      }
+      let burning = false;
+      tiles.forEach(({ element, late }) => {
+        const shape = smoke[frame - late];
+        element.hidden = shape == null;
+        if (shape == null) return;
+        burning = true;
+        element.textContent = shape;
+        element.className = `nh-puff nh-puff-${frame - late}`;
+      });
+      frame += 1;
+      if (burning || frame <= radius) {
+        timer = setTimeout(tick, smokeFrame);
+        timers.add(timer);
+      } else {
+        tiles.forEach(({ element }) => element.remove());
+      }
+    };
+    let timer = setTimeout(tick, after);
+    timers.add(timer);
   };
 
   // A creature that dies in sight goes quickly: its letter shrinks where it
@@ -508,6 +557,8 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
     world.replaceChildren();
     morphs.forEach((timer) => clearTimeout(timer));
     morphs.clear();
+    timers.forEach((timer) => clearTimeout(timer));
+    timers.clear();
     doors.clear();
     actors.clear();
     things.clear();
@@ -643,6 +694,22 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
       event.type === 'terrainChanged' || event.type === 'sightChanged' || event.type === 'levelRevealed' || event.type === 'died')) {
       syncDoors(state);
     }
+    // A thing thrown is seen to fly: it crosses from hand to where it lands, and is gone.
+    events.forEach((event) => {
+      if (event.type !== 'thrown') return;
+      const shot = makeActor();
+      shot.className = 'nh-shot';
+      shot.textContent = itemGlyphs[itemKinds[event.item.kind].class];
+      shot.style.color = `var(--nh-thing-${itemColour(event.item, state.lore)})`;
+      stand(shot, event.fromX, event.fromY);
+      void shot.offsetWidth;
+      stand(shot, event.toX, event.toY);
+      setTimeout(() => shot.remove(), flightTime);
+    });
+    // A charge that bursts leaves a cloud over everything it reaches, once it has landed.
+    events.forEach((event) => {
+      if (event.type === 'blasted') puff(state, event.x, event.y, event.radius, flightTime);
+    });
     // A trap found, sprung, or taken apart changes the floor it is on.
     events.forEach((event) => {
       if (event.type === 'found' || event.type === 'sprung' || event.type === 'disarmed') write(state, event.y);

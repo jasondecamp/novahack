@@ -29,7 +29,7 @@ export type CommandId =
   | 'zoomOut';
 
 /** The commands that act on something carried, and so need to be told which. */
-export type ItemVerb = 'drop' | 'drink' | 'read' | 'wield' | 'wear' | 'takeOff' | 'apply' | 'inspect';
+export type ItemVerb = 'drop' | 'drink' | 'read' | 'wield' | 'wear' | 'takeOff' | 'apply' | 'throw' | 'inspect';
 
 /** The commands that are done to the tile beside the player, and so need to be told which way. */
 export type AimedVerb = 'kick' | 'close' | 'untrap';
@@ -38,7 +38,7 @@ export const aimedVerbs: readonly AimedVerb[] = ['close', 'kick', 'untrap'];
 
 export const isAimed = (id: CommandId): id is AimedVerb => (aimedVerbs as readonly string[]).includes(id);
 
-export const itemVerbs: readonly ItemVerb[] = ['inspect', 'drink', 'read', 'wield', 'wear', 'takeOff', 'apply', 'drop'];
+export const itemVerbs: readonly ItemVerb[] = ['inspect', 'drink', 'read', 'wield', 'wear', 'takeOff', 'apply', 'throw', 'drop'];
 
 export const isItemVerb = (id: CommandId): id is ItemVerb => (itemVerbs as readonly string[]).includes(id);
 
@@ -74,6 +74,7 @@ const verbLabels: Record<ItemVerb, string> = {
   wear: 'Wear',
   takeOff: 'Take off',
   apply: 'Use',
+  throw: 'Throw',
   inspect: 'Inspect',
 };
 
@@ -132,7 +133,7 @@ const build = (keys: Record<Direction, string[]>, wait: string[]): KeyMap => {
     search: ['KeyS'],
     close: ['KeyC'],
     kick: ['KeyF'],
-    untrap: ['KeyT'],
+    untrap: ['KeyX'],
     drink: ['KeyQ'],
     read: ['KeyR'],
     wield: ['KeyW'],
@@ -140,6 +141,7 @@ const build = (keys: Record<Direction, string[]>, wait: string[]): KeyMap => {
     takeOff: ['Shift+KeyT'],
     drop: ['KeyD'],
     apply: ['KeyA'],
+    throw: ['KeyT'],
     inspect: ['KeyI'],
     look: ['Semicolon'],
     zoomIn: ['Equal', 'NumpadAdd'],

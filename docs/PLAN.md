@@ -119,7 +119,7 @@ A working draft. Each author has two names, both made up for this world and not 
   | Trap door | drops whoever springs it to a random spot on the level below; a creature that falls is there when the player next is, with what it carried |
   | Displacement trap | puts whoever springs it somewhere else on the level; from the second level |
 
-  Someone held can fight but not move. The player steps over a trap they know of one time in five (NetHack's figure). A dart trap, a creaking board, or a snare that has been found can be taken apart with `t`: 40% a try, 4% more or less for each point of dexterity over or under ten, and a failed try sets it off one time in three. These two chances are placeholders.
+  Someone held can fight but not move. The player steps over a trap they know of one time in five (NetHack's figure). A dart trap, a creaking board, or a snare that has been found can be taken apart with `x`: 40% a try, 4% more or less for each point of dexterity over or under ten, and a failed try sets it off one time in three. These two chances are placeholders.
 - **Closets.** About one room in three has one: a single tile beyond its top or bottom wall. Six in seven have a door, and from the third level down four of those five doors are hidden (NetHack's figures). A closet holds a thing, and one time in three a second; one closet in four holds a trap door instead.
 - **Wanted in the interface, not built.** NetHack's way of each is from memory here, and is to be checked when the thing is built.
   - *Using what lies on the floor.* A command that asks which item (drinking, wielding, and the like) should offer the things on the floor as well as those carried. NetHack offers only what is on the player's own tile, and only for some commands: eating asks "There is a ... here; eat it?" before it asks about the pack. Jason's note asks for the things in the current room; which it should be is to be settled.
@@ -130,6 +130,13 @@ A working draft. Each author has two names, both made up for this world and not 
   - *Character creation, redone* to fit the rest of the game: text first, driven from the keyboard, and one question at a time in a flow of several steps.
   - *An ending worth the climb.* Getting out with the glyph now ends in a line or two in the log. It should be a celebration, with some fanfare.
   - *Prompts and menus, redone.* How the game asks for things is to be revamped, with an overlay for long lists: the pack, and anything chosen from a menu.
+- **Throwing.** `t` throws anything carried, in one of the eight directions. It flies in a line until it strikes a creature, comes up against a wall or a shut door, or has gone as far as it can.
+  - *How far* is NetHack's sum: half the thrower's strength, less one tile for every 40 of the thing's mass, and never less than one. Each kind of thing has a mass in NetHack's units: a dagger 10, an ink 20, a pickaxe 100, a plated coat 450. So at a strength of 10 a dagger goes five tiles and a plated coat one.
+  - *A blasting charge* bursts where it stops: the walls around it break, and everything within a tile of it is hurt, whoever threw it included, as in NetHack. The 3D view shows a cloud of smoke over everything the burst reaches, drawn in characters as the genre draws one: each tile goes through `*`, `#`, `%`, `~`, `:`, and `.`, from gold through orange and red to thinning grey, the outer tiles a frame behind the middle. The same cloud is for anything else that bursts.
+  - *A weapon* that strikes a creature rolls to hit as a blow does and does its own damage. Anything else does 1 to 2 (a placeholder).
+  - *An ink's* vial breaks and the ink is lost. Wanted, not built: its vapours doing something to whoever is near, as NetHack's potions do.
+  - Everything else lies where its flight ended. A cursed thing in hand will not be thrown.
+  - Wanted, not built: things made to be thrown or shot, stacks of them, skill in throwing, and a bow.
 - **Pocket portals.** Wanted, not built: this game's answer to NetHack's bag of holding and its nemesis, the bag of tricks. An *interdimensional portal* holds things, as the bag of holding does, and is found only somewhere in the sci-fi realm. A *portal to the nether* is the bag of tricks. Unidentified, either is just a "pocket portal".
 - **Luck.** Wanted, not built: a luck score as NetHack has, which tilts searching and other rolls.
 - **Wanted in levels, not built.** Each of these is NetHack's, to be given an equivalent.

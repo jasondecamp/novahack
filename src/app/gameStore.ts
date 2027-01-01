@@ -111,7 +111,8 @@ export const withArticle = (name: string) => `${/^[aeiou]/i.test(name) ? 'an' : 
 
 /** What a run was ended by, as an epitaph says it. */
 export const killerName = (killedBy: string) => {
-  const name = creatureKind(killedBy)?.name ?? trapKind(killedBy)?.name ?? 'something';
+  const thing = killedBy in itemKinds ? itemKinds[killedBy as keyof typeof itemKinds].name : undefined;
+  const name = creatureKind(killedBy)?.name ?? trapKind(killedBy)?.name ?? thing ?? 'something';
   return /^[A-Z]/.test(name) ? `the ${name}` : withArticle(name);
 };
 

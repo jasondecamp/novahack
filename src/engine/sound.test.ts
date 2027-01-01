@@ -68,8 +68,8 @@ describe('noise', () => {
     ]);
 
     const charge = giveItem(state, 'blastingCharge');
-    expect(noises(step(state, { type: 'blast', item: charge.id, dx: 1, dy: 0 }))).toEqual([
-      { type: 'noise', x: 5, y: 1, reach: loudness.blast },
+    expect(noises(step(state, { type: 'throw', item: charge.id, dx: 1, dy: 0 }))).toEqual([
+      { type: 'noise', x: 8, y: 1, reach: loudness.blast },
     ]);
   });
 
@@ -197,7 +197,7 @@ describe('sleeping', () => {
     const state = inRoom();
     const creature = asleep(state, 12, 2);
     const charge = giveItem(state, 'blastingCharge');
-    step(state, { type: 'blast', item: charge.id, dx: 1, dy: 0 });
+    step(state, { type: 'throw', item: charge.id, dx: 1, dy: 0 });
     expect(creature.asleep).toBe(false);
     expect(creature.heard).toBeDefined();
   });

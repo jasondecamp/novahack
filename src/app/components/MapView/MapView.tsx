@@ -120,7 +120,7 @@ export const MapView = ({ keyMap, display, pending, onPending, onVerb, onInspect
     } else if (waiting.type === 'direction') {
       onPending(null);
       if (direction == null) return;
-      if (waiting.use === 'blast') store.dispatch({ type: 'blast', item: waiting.item, ...direction });
+      if (waiting.use === 'throw') store.dispatch({ type: 'throw', item: waiting.item, ...direction });
       else store.dispatch({ type: waiting.use, ...direction });
     } else if (direction != null) {
       const { width, height } = store.getState().level;

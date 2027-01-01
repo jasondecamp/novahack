@@ -5,7 +5,7 @@ import {
 import type { AttributeName, SkillId } from './character';
 import { creatureKind } from './creatures';
 import { generateLevel, lastDepth } from './generate';
-import { itemKinds, letterFor } from './items';
+import { itemKinds, letterFor, throwRange } from './items';
 import type { CarriedItem, Item, ItemId } from './items';
 import {
   blocksWay, canStride, findTerrain, inBounds, isDoor, isFixed, isShut, isSolid, isVisible, setTerrain, terrainAt, tileIndex,
@@ -42,6 +42,8 @@ const dropOdds = 6;
 const creatureLoad = 3;
 /** How many steps off a creature notices a thing it would take. */
 const takeReach = 5;
+/** What a thing that is no weapon does to whoever it is thrown at, at the least and the most. */
+const thrownKnock = [1, 2] as const;
 /** Digging takes this many times as long as a step. */
 const digActions = 3;
 /** The player steps over a trap they know of, without setting it off, one time in this many (NetHack's figure). */
@@ -790,14 +792,11 @@ const read = (state: GameState, player: Actor, item: CarriedItem, events: GameEv
   if (plain) learn(state, item, events);
 };
 
-// A charge is thrown two paces and bursts, breaking the walls around where
-// it lands and hurting whoever stands there.
-const blast = (state: GameState, player: Actor, item: CarriedItem, dx: Step, dy: Step, events: GameEvent[]) => {
+// A charge bursts, breaking the walls around it and hurting whoever stands
+// there, the one who threw it included.
+const burst = (state: GameState, player: Actor, item: Item, x: number, y: number, events: GameEvent[]) => {
   const kind = itemKinds[item.kind];
   if (kind.class !== 'charge') return;
-  const x = player.x + dx * 2;
-  const y = player.y + dy * 2;
-  consume(state, item);
   events.push({ type: 'blasted', x, y, radius: 1 });
   makeNoise(state, x, y, loudness.blast, events, true);
   for (let by = y - 1; by <= y + 1; by += 1) {
@@ -811,7 +810,7 @@ const blast = (state: GameState, player: Actor, item: CarriedItem, dx: Step, dy:
         events.push({ type: 'terrainChanged', x: bx, y: by, from: terrain, to: broken });
       }
       const caught = actorAt(state, bx, by);
-      if (caught == null || caught === player) continue;
+      if (caught == null) continue;
       const damage = randomInt(state.streams.play, kind.blast[0], kind.blast[1] + 1);
       events.push({
         type: 'attacked',
@@ -824,11 +823,71 @@ const blast = (state: GameState, player: Actor, item: CarriedItem, dx: Step, dy:
         hit: true,
         damage,
       });
-      hurt(state, player, caught, damage, events);
+      // A player caught in their own blast was killed by the charge, not by themselves.
+      hurt(state, caught === player ? undefined : player, caught, damage, events, item.kind);
     }
   }
   refreshSight(state);
   events.push({ type: 'levelRevealed' });
+};
+
+// A thing is thrown, and flies in a line until it strikes someone, or comes
+// up against a wall or a shut door, or has gone as far as its weight and the
+// thrower's strength allow. A charge bursts where it stops. A weapon may
+// wound whoever it strikes; anything else only knocks them. An ink's vial
+// breaks; everything else lies where it fell.
+const hurl = (state: GameState, player: Actor, item: CarriedItem, dx: Step, dy: Step, events: GameEvent[]) => {
+  const kind = itemKinds[item.kind];
+  const rng = state.streams.play;
+  const range = throwRange(item.kind, state.growth.attributes.strength);
+  let { x, y } = player;
+  let struck: Actor | undefined;
+  for (let flown = 0; flown < range && struck == null; flown += 1) {
+    const [nextX, nextY] = [x + dx, y + dy];
+    if (blocksWay(terrainAt(state.level, nextX, nextY)) || !canStride(state.level, x, y, nextX, nextY)) break;
+    x = nextX;
+    y = nextY;
+    struck = actorAt(state, x, y);
+  }
+  consume(state, item);
+  const thrown: Item = { id: item.id, kind: item.kind, tier: item.tier, blessing: item.blessing, x, y };
+  events.push({ type: 'thrown', item: thrown, fromX: player.x, fromY: player.y, toX: x, toY: y });
+  exercise(state, player, 'strength', events);
+  if (kind.class === 'charge') {
+    burst(state, player, thrown, x, y, events);
+    return;
+  }
+  if (struck != null) {
+    const unseen = !struck.aware;
+    const chance = 0.5 + (fighting(state, player).accuracy - fighting(state, struck).evasion) * 0.05;
+    const hit = unseen || nextRandom(rng) < Math.min(0.95, Math.max(0.05, chance));
+    const [least, most] = kind.class === 'weapon'
+      ? [Math.max(1, kind.damage[0] + item.tier), Math.max(1, kind.damage[1] + item.tier)]
+      : thrownKnock;
+    const damage = hit ? randomInt(rng, least, most + 1) : 0;
+    events.push({
+      type: 'attacked',
+      attackerId: player.id,
+      attackerKind: player.kind,
+      defenderId: struck.id,
+      defenderKind: struck.kind,
+      x,
+      y,
+      hit,
+      damage,
+    });
+    struck.aware = true;
+    struck.asleep = false;
+    makeNoise(state, x, y, loudness.fight, events);
+    if (hit) hurt(state, player, struck, damage, events);
+  }
+  if (kind.class === 'ink') {
+    events.push({ type: 'shattered', item: thrown, x, y });
+    return;
+  }
+  state.items.push(thrown);
+  events.push({ type: 'landed', item: thrown, x, y });
+  if (kind.class === 'glyph') refreshSight(state);
 };
 
 // What the player's command does. Returns how many actions' worth of time it
@@ -1054,12 +1113,15 @@ const act = (state: GameState, player: Actor, command: Command, events: GameEven
   }
   const kind = itemKinds[item.kind];
 
-  if (command.type === 'blast') {
-    if (kind.class !== 'charge' || (command.dx === 0 && command.dy === 0)) {
+  if (command.type === 'throw') {
+    if (command.dx === 0 && command.dy === 0) {
       events.push({ type: 'refused', reason: 'wrongKind' });
       return 0;
     }
-    blast(state, player, item, command.dx, command.dy, events);
+    // What is in hand or on is put off first, and a cursed thing will not be.
+    const slot = slotOf(state, item);
+    if (slot != null && !unequip(state, slot, events)) return 1;
+    hurl(state, player, item, command.dx, command.dy, events);
     return 1;
   }
 

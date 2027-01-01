@@ -124,6 +124,24 @@ describe('createCss3dView', () => {
     expect(container.querySelectorAll('.nh-player')).toHaveLength(1);
   });
 
+  it('raises a cloud of smoke over everything a charge reaches, which spreads, thins, and clears', () => {
+    vi.useFakeTimers();
+    const { state, container, view } = start(5, 6);
+    const charge = giveItem(state, 'blastingCharge');
+    view.apply(state, step(state, { type: 'throw', item: charge.id, dx: 1, dy: 0 }));
+    const smoke = () => [...container.querySelectorAll<HTMLElement>('.nh-puff')];
+    expect(smoke()).toHaveLength(0);
+    // The charge lands, and the middle of the cloud goes up first.
+    vi.advanceTimersByTime(200);
+    expect(smoke()).toHaveLength(9);
+    expect(smoke().filter((tile) => !tile.hidden).map((tile) => tile.textContent)).toEqual(['*']);
+    vi.advanceTimersByTime(90);
+    expect(smoke().filter((tile) => !tile.hidden).map((tile) => tile.textContent).sort()).toEqual(['#', '*', '*', '*', '*', '*', '*', '*', '*']);
+    vi.runAllTimers();
+    expect(smoke()).toHaveLength(0);
+    vi.useRealTimers();
+  });
+
   it('stands a door in its doorway as two leaves, and draws them back when it opens', () => {
     const state = withLevel(createGame({ seed: 1 }), ['#########', '#...+..,#', "#...#..'#", '#########'], 3, 1);
     const container = document.createElement('div');
