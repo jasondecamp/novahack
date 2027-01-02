@@ -3,6 +3,7 @@ import type { ItemClass } from '../engine';
 import { classOrder } from './gameStore';
 import type { CarriedEntry, FloorEntry } from './gameStore';
 import { floorVerbs, verbApplies } from './itemVerbs';
+import type { Tick } from './itemVerbs';
 import type { ItemVerb } from './keyMap';
 
 /** One line of a menu: a thing, and the key that chooses it. */
@@ -19,6 +20,8 @@ export type MenuEntry = {
   note?: string;
   /** In a menu where several can be chosen, whether this one is. */
   ticked?: boolean;
+  /** How many of a ticked stack are chosen, if not all of them. */
+  part?: number;
 };
 
 export type MenuGroup = { heading: string; entries: readonly MenuEntry[] };
@@ -53,9 +56,16 @@ const byClass = <Entry extends { class: ItemClass }>(
   return groups;
 };
 
-/** What is carried, under a heading for each kind of thing, each chosen by its letter. */
-export const packGroups = (inventory: readonly CarriedEntry[]): MenuGroup[] =>
+// Whether an entry is ticked, and how much of it.
+const tickOf = (ticked: readonly Tick[], id: number) => {
+  const tick = ticked.find((made) => made.id === id);
+  return { ticked: tick != null, part: tick?.count };
+};
+
+/** What is carried, under a heading for each kind of thing, each chosen by its letter. With `ticked`, several can be chosen. */
+export const packGroups = (inventory: readonly CarriedEntry[], ticked?: readonly Tick[]): MenuGroup[] =>
   byClass(inventory, (item) => ({
+    ...(ticked == null ? {} : tickOf(ticked, item.id)),
     key: item.letter,
     id: item.id,
     from: 'pack',
@@ -79,7 +89,7 @@ export const floorGroup = (floor: readonly FloorEntry[]): MenuGroup[] => {
 };
 
 /** A pile to pick from, by kind of thing as the pack is: each under a letter of its own, ticked or not. */
-export const pileGroups = (floor: readonly FloorEntry[], ticked: readonly number[]): MenuGroup[] =>
+export const pileGroups = (floor: readonly FloorEntry[], ticked: readonly Tick[]): MenuGroup[] =>
   byClass([...floor].sort((a, b) => classOrder.indexOf(a.class) - classOrder.indexOf(b.class)).slice(0, itemLetters.length), (item, index) => ({
     key: itemLetters.charAt(index),
     id: item.id,
@@ -87,7 +97,7 @@ export const pileGroups = (floor: readonly FloorEntry[], ticked: readonly number
     name: item.name,
     count: item.count,
     weight: item.weight,
-    ticked: ticked.includes(item.id),
+    ...tickOf(ticked, item.id),
   }));
 
 /** The key that chooses nothing at all: to wield it is to put the weapon away, as in NetHack. */
@@ -116,3 +126,47 @@ export const verbGroups = (
 /** The entry a key chooses, if it chooses one. */
 export const entryFor = (groups: readonly MenuGroup[], key: string) =>
   groups.flatMap((group) => group.entries).find((entry) => entry.key === key);
+
+/** A line several can be chosen from: a stack carried, or one lying underfoot. */
+type Stack = Pick<FloorEntry, 'id' | 'ids' | 'count' | 'blessing'>;
+
+/**
+ * The ticks after a line is chosen. With a number typed first, that many of
+ * the stack are ticked, or all of it if there are no more than that; without
+ * one, the line is ticked if it was not and cleared if it was.
+ */
+export const tickEntry = (ticked: readonly Tick[], entry: Pick<Stack, 'id' | 'count'>, count?: number): Tick[] => {
+  const others = ticked.filter((tick) => tick.id !== entry.id);
+  if (count == null) return others.length < ticked.length ? others : [...others, { id: entry.id }];
+  return [...others, count < entry.count ? { id: entry.id, count } : { id: entry.id }];
+};
+
+/** The ways to tick many lines at once by how the gods regard them, as in NetHack: what is known blessed, cursed, or neither, and what is not known. */
+export const regards = [
+  { key: 'B', does: 'blessed', suits: (entry: Stack) => entry.blessing === 'blessed' },
+  { key: 'C', does: 'cursed', suits: (entry: Stack) => entry.blessing === 'cursed' },
+  { key: 'U', does: 'uncursed', suits: (entry: Stack) => entry.blessing === 'uncursed' },
+  { key: 'X', does: 'unknown', suits: (entry: Stack) => entry.blessing == null },
+] as const;
+
+/** The ticks with every line that suits added, whole. */
+export const tickWhere = (ticked: readonly Tick[], entries: readonly Stack[], suits: (entry: Stack) => boolean): Tick[] => {
+  const added = entries.filter(suits).map((entry) => entry.id);
+  return [...ticked.filter((tick) => !added.includes(tick.id)), ...added.map((id) => ({ id }))];
+};
+
+/** The things the ticks stand for, one id each: as many of each stack as its tick says. */
+export const tickedIds = (ticked: readonly Tick[], entries: readonly Stack[]): number[] =>
+  entries.flatMap((entry) => {
+    const tick = ticked.find((made) => made.id === entry.id);
+    return tick == null ? [] : entry.ids.slice(0, tick.count ?? entry.ids.length);
+  });
+
+/** The largest number that can be typed before a command. */
+const countLimit = 9999;
+
+/** A number being typed, with one more digit on the end. Nought alone is no number at all. */
+export const growCount = (count: number | undefined, digit: string): number | undefined => {
+  const next = Math.min(countLimit, (count ?? 0) * 10 + Number(digit));
+  return next === 0 ? undefined : next;
+};

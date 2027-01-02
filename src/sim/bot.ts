@@ -171,6 +171,9 @@ export const createBot = () => {
       }
     }
 
+    // A god that asks is answered: it takes what is offered, and gives up the glyph at the end.
+    if (state.faith.bargain === 'offered' || state.faith.standoff === 'asked') return { type: 'answer', yes: true };
+
     // It prays when it is badly hurt, as a player would who had counted the
     // turns since they last did: not in the first few hundred, and not again
     // for a long while after.

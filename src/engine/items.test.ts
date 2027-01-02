@@ -220,6 +220,22 @@ describe('carrying', () => {
     expect(state.items).toEqual([{ id: ruler.id, kind: 'shortSword', tier: 0, blessing: 'uncursed', x: 4, y: 2 }]);
   });
 
+  it('drops several things in one turn, and stops at one that will not come away', () => {
+    const state = inRoom(4, 2);
+    const inks = [giveItem(state, 'inkOfMending'), giveItem(state, 'inkOfMending'), giveItem(state, 'inkOfMending')];
+    const [first, second, third] = inks.map((ink) => ink.id);
+    const events = step(state, { type: 'drop', item: first ?? 0, more: [second ?? 0, 999] });
+    expect(events.filter((event) => event.type === 'dropped')).toHaveLength(2);
+    expect(state.inventory.map((item) => item.id)).toEqual([third]);
+    expect(state.time).toBe(100);
+
+    const cursed = giveItem(state, 'shortSword', { blessing: 'cursed' });
+    const dagger = giveItem(state, 'dagger');
+    step(state, { type: 'wield', item: cursed.id });
+    step(state, { type: 'drop', item: cursed.id, more: [dagger.id] });
+    expect(state.inventory).toContain(dagger);
+  });
+
   it('refuses what is not carried, and what a verb does not suit', () => {
     const state = inRoom();
     const ruler = giveItem(state, 'shortSword');
@@ -264,6 +280,8 @@ describe('equipment', () => {
     expect(step(state, { type: 'drop', item: cursed.id })).toEqual(stuck);
     expect(state.equipped).toEqual({ weapon: cursed.id });
     expect(state.inventory).toHaveLength(2);
+    // Having shown itself, it is known for what it is.
+    expect(cursed.judged).toBe(true);
     // Finding out costs a turn each time.
     expect(state.time).toBe(400);
   });

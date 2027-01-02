@@ -51,7 +51,7 @@ export const Menu = ({ title, lines = [], groups, hints, onEntry, ref }: MenuPro
                   onClick={() => onEntry(entry)}
                 >
                   <span className={styles.key}>{entry.key}</span>
-                  {entry.ticked != null && <span className={styles.key}>{entry.ticked ? '[x]' : '[ ]'}</span>}
+                  {entry.ticked != null && <span className={styles.key}>{entry.ticked ? `[${entry.part ?? 'x'}]` : '[ ]'}</span>}
                   <span>
                     {count}
                     {/* The one sanctioned inline style here: a thing's name is set as the thing is. */}

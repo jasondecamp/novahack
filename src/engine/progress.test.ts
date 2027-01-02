@@ -335,7 +335,7 @@ describe('getting out', () => {
     expect(step(state, { type: 'ascend' })).toEqual([{ type: 'noWayOut' }]);
     giveItem(state, 'glyph');
     expect(step(state, { type: 'ascend' })).toEqual([{ type: 'escaped' }]);
-    expect(state.over).toEqual({ outcome: 'won' });
+    expect(state.over).toEqual({ outcome: 'won', ending: 'ascended' });
     expect(step(state, { type: 'wait' })).toEqual([]);
   });
 

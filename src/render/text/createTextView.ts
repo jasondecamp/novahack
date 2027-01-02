@@ -68,7 +68,7 @@ export const createTextView = (container: HTMLElement, { rememberedClass }: Text
     // is rewritten only if what it shows has changed.
     const playerDied = events.some((event) => event.type === 'died' && event.actorId === state.playerId);
     // A prayer may bring something to the level that no other event tells of.
-    if (playerDied || events.some((event) => event.type === 'sightChanged' || event.type === 'levelRevealed' || event.type === 'prayed')) {
+    if (playerDied || events.some((event) => event.type === 'sightChanged' || event.type === 'levelRevealed' || event.type === 'prayed' || event.type === 'defied')) {
       rows.forEach((_, y) => write(state, y));
       return;
     }

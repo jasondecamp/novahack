@@ -63,6 +63,8 @@ export type Actor = {
   form?: string;
   /** How many more turns a trap has hold of it: it can fight, but not move from where it is. */
   held?: number;
+  /** It was sent to bar the way out, and the way stays barred while it lives. */
+  guard?: boolean;
   /** What a creature has picked up. It fights with the best of it, and leaves it all where it dies. */
   carrying?: Item[];
 };
@@ -141,6 +143,20 @@ export type GameState = {
     favour: number;
     /** How many turns must pass before a prayer can be answered again. */
     wait: number;
+    /**
+     * Where the player stands with their god over the glyph, once they hold
+     * it. The god `offered` a gift for its return and waits to be answered;
+     * the gift was `taken`, and the glyph promised; it was `refused`; or the
+     * god, out of patience with them, `demanded` the glyph and offered nothing.
+     */
+    bargain?: 'offered' | 'taken' | 'refused' | 'demanded';
+    /** They took the glyph with no god, and every god is against them: no prayer is safe again. */
+    forsaken?: boolean;
+    /**
+     * At the way out, with the glyph: their god has `asked` for it and waits
+     * to be answered, or they have `defied` their god and must fight their way past what it sent.
+     */
+    standoff?: 'asked' | 'defied';
   };
   /**
    * How fed the player is, in NetHack's units: it falls by one a turn, and a
@@ -167,9 +183,13 @@ export type GameState = {
   /**
    * Set when the run has ended: in death, with the kind of creature that did
    * it, or of trap, or of thing that burst, or `starvation`, `choking`, or `taintedRemains`; in getting out
-   * with the glyph; or in the player giving it up.
+   * with the glyph, or in handing it to their god; or in the player giving the run up.
    */
-  over?: { outcome: 'died'; killedBy: string } | { outcome: 'won' } | { outcome: 'abandoned' };
+  over?:
+    | { outcome: 'died'; killedBy: string }
+    /** They `ascended`, keeping the glyph, or `returned` it to their god. */
+    | { outcome: 'won'; ending: 'ascended' | 'returned'; god?: GodId }
+    | { outcome: 'abandoned' };
 };
 
 /**
@@ -200,7 +220,8 @@ export type Command =
    * The item commands name what they act on by its id. Drinking, reading, wielding, and wearing
    * also take a thing lying where the player stands, which is picked up first.
    */
-  | { type: 'drop'; item: number }
+  /** `more` names further things to put down in the same action. */
+  | { type: 'drop'; item: number; more?: readonly number[] }
   | { type: 'drink'; item: number }
   | { type: 'read'; item: number }
   | { type: 'wield'; item: number }
@@ -212,6 +233,8 @@ export type Command =
   | { type: 'offer'; item: number }
   /** Pray: to the player's god, to the god of the altar underfoot, or to whoever will listen. */
   | { type: 'pray' }
+  /** Answer what a god has asked: whether to take its gift for the glyph's return, or, at the way out, whether to hand the glyph over. */
+  | { type: 'answer'; yes: boolean }
   /** Throw a thing that way. */
   | { type: 'throw'; item: number; dx: Step; dy: Step }
   /** Spend a skill point on a skill that has been used enough. */
@@ -251,8 +274,20 @@ export type GameEvent =
   | { type: 'shifted'; actorId: number; kind: string; form: string }
   /** The player took up the glyph, and everything in the dungeon knows it. */
   | { type: 'glyphTaken' }
-  /** The player got out of the dungeon with the glyph. */
+  /** The player got out of the dungeon with the glyph, and kept it. */
   | { type: 'escaped' }
+  /** The gods that are not the player's were angered by the taking of the glyph, and each has sent a hunter. */
+  | { type: 'godsAngered'; gods: GodId[] }
+  /** The player's god spoke on their taking the glyph: it offers a `gift` for its return, or only demands it. */
+  | { type: 'godSpoke'; god: GodId; gift: boolean }
+  /** The player answered their god's offer. */
+  | { type: 'bargained'; god: GodId; taken: boolean }
+  /** At the way out, the player's god asked for the glyph. */
+  | { type: 'glyphAsked'; god: GodId }
+  /** The player gave the glyph to their god, and the run is won that way. */
+  | { type: 'returned'; god: GodId }
+  /** The player kept the glyph from their god, who has come `inPerson` to take it, or sent others. */
+  | { type: 'defied'; god: GodId; inPerson: boolean }
   /** One actor struck at another. `x`, `y` is where the defender stands. */
   | {
     type: 'attacked';
@@ -343,7 +378,7 @@ export type GameEvent =
     type: 'refused';
     reason:
       | 'nothingHere' | 'handsFull' | 'notCarried' | 'wrongKind' | 'noTool' | 'notWorn' | 'notReady' | 'noPoints'
-      | 'slant' | 'noDoor' | 'doorInUse' | 'noTrap' | 'cantDisarm' | 'noAltar';
+      | 'slant' | 'noDoor' | 'doorInUse' | 'noTrap' | 'cantDisarm' | 'noAltar' | 'mustAnswer' | 'barred';
   }
   /** The player arrived on another level, which replaces the one in view. */
   | { type: 'arrived'; depth: number; from: 'above' | 'below'; fell?: boolean }

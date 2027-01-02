@@ -373,6 +373,9 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
     element.replaceChildren(dying);
     element.classList.remove('nh-actor', 'nh-struck', 'nh-spectral');
     element.classList.add('nh-fallen');
+    // Its bar empties and goes while the letter shrinks. One killed at full health never had a bar to empty.
+    element.style.setProperty('--nh-health', '0');
+    element.dataset.health = 'poor';
     const burst = makeBurst(x, y);
     burst.classList.add('nh-quick');
     setTimeout(() => {
@@ -787,7 +790,7 @@ export const createCss3dView = (container: HTMLElement, initial: Partial<Css3dOp
       // What hurts from a distance, and the mending that goes on while the player waits, move a health bar.
       event.type === 'thrown' || event.type === 'blasted' || event.type === 'waited' ||
       // A god may set something on the player, or mend them.
-      event.type === 'prayed')) {
+      event.type === 'prayed' || event.type === 'defied')) {
       syncActors(state);
       aim(state);
     }

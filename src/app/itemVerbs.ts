@@ -5,7 +5,7 @@ import type { ItemVerb } from './keyMap';
 export const verbApplies = (verb: ItemVerb, item: { class: ItemClass; kind: ItemId; slot?: 'weapon' | 'armour' }) => {
   switch (verb) {
     case 'offer':
-      return item.kind === 'remains';
+      return item.kind === 'remains' || item.kind === 'glyph';
     case 'eat':
       return item.class === 'food';
     case 'drink':
@@ -45,7 +45,7 @@ export const verbQuestion: Record<ItemVerb, string> = {
 /** What the game says when there is nothing a verb applies to. */
 export const verbNothing: Record<ItemVerb, string> = {
   eat: 'You have nothing to eat.',
-  offer: 'You have no remains to offer.',
+  offer: 'You have nothing to offer.',
   drink: 'You have nothing to drink.',
   read: 'You have nothing to read.',
   wield: 'You have nothing to wield.',
@@ -56,6 +56,9 @@ export const verbNothing: Record<ItemVerb, string> = {
   drop: 'You have nothing to drop.',
 };
 
+/** One line ticked in a menu where several can be: the whole of it, or only `count` of a stack. */
+export type Tick = { id: number; count?: number };
+
 /**
  * What the map is waiting to be told, when a command needs more than one key:
  * which item a verb is for, what to take from a pile, which way to use a tool
@@ -63,13 +66,20 @@ export const verbNothing: Record<ItemVerb, string> = {
  * does looking closely at one thing in it or on the floor.
  */
 export type Pending =
-  /** `all` once the player has asked to be shown everything, whether or not the verb suits it. */
-  | { type: 'item'; verb: ItemVerb; all: boolean }
-  /** The ids of the floor's entries ticked so far. */
-  | { type: 'pile'; ticked: readonly number[] }
+  /**
+   * `all` once the player has asked to be shown everything, whether or not the verb suits it.
+   * `count` is a number typed first: how many of a stack the verb is for.
+   */
+  | { type: 'item'; verb: ItemVerb; all: boolean; count?: number }
+  /** Several things chosen at once: from the floor to pick up, or from the pack to drop. `count` is for the next one ticked. */
+  | { type: 'pile'; from: 'floor' | 'pack'; ticked: readonly Tick[]; count?: number }
+  /** A number typed over the map, before the command it is for. */
+  | { type: 'count'; count: number }
   | { type: 'pack' }
   /** A prayer, which is asked about first: it is not a thing to do by a slip of the hand. */
   | { type: 'pray' }
+  /** A god's question, which is the game's to put: it stays until it is answered. */
+  | { type: 'question'; about: 'bargain' | 'handOver' }
   | { type: 'thing'; from: 'pack' | 'floor'; id: number }
   | { type: 'direction'; item: number; use: 'dig' | 'throw' }
   | { type: 'direction'; use: 'kick' | 'close' | 'untrap' }

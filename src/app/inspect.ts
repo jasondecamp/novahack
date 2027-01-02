@@ -136,6 +136,10 @@ export const inspectTile = (state: GameState, x: number, y: number): Inspection 
   return { title, lines };
 };
 
+/** How many things it takes to be several, and not worth naming one by one. NetHack's figures: five, and ten for many. */
+export const severalFrom = 5;
+const manyFrom = 10;
+
 /** What the player notices lying where they have just stepped, or nothing if the floor is bare. */
 export const seenHere = (state: GameState): string | undefined => {
   const player = getPlayer(state);
@@ -143,6 +147,7 @@ export const seenHere = (state: GameState): string | undefined => {
   const altar = altarAt(state.level, player.x, player.y);
   const shrine = altar == null ? [] : [`There is an altar to ${gods[altar.god].name} here.`];
   if (here.length === 0) return shrine[0];
+  if (here.length >= severalFrom) return [...shrine, `There are ${here.length >= manyFrom ? 'many' : 'several'} things here.`].join(' ');
   const names = here.map((item) => article(describeItem(item, state.lore))).reverse();
   return [...shrine, names.length === 1 ? `You see here ${names[0]}.` : `You see here: ${names.join(', ')}.`].join(' ');
 };

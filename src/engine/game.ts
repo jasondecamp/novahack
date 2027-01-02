@@ -5,7 +5,7 @@ import {
 import type { AttributeName, SkillId } from './character';
 import { creatureKind } from './creatures';
 import { generateLevel, lastDepth } from './generate';
-import { devotionOf, godIds } from './gods';
+import { devotionOf, godIds, gods } from './gods';
 import type { GodId } from './gods';
 import { itemKinds, letterFor, mealOf, throwRange } from './items';
 import type { CarriedItem, Item, ItemId } from './items';
@@ -110,6 +110,9 @@ const offering = { fresh: 50, perWorth: 12 } as const;
 /** How much likelier a worshipper of the god of fantasy is to find a thing better regarded, for each step of devotion. */
 const blessedShare = 0.1;
 
+/** How many creatures a god sends to bar the way to one who keeps the glyph from it, having taken nothing for it. */
+const guardCount = 5;
+
 /** What a level of nutrition means for the player. */
 export const hungerStage = (nutrition: number): HungerStage => {
   if (nutrition > hunger.satiated) return 'satiated';
@@ -134,7 +137,11 @@ const lucky = (state: GameState, most: number) => {
 };
 
 // How devoted the player is to a god, from 1 to 3, or nothing if it is not theirs or they are out of favour with it.
-const devotion = (state: GameState, god: GodId) => (state.faith.god === god ? devotionOf(state.faith.favour) : 0);
+// One who has taken their god's gift for the glyph has all of it, whatever their favour.
+const devotion = (state: GameState, god: GodId) => {
+  if (state.faith.god !== god) return 0;
+  return state.faith.bargain === 'taken' ? 3 : devotionOf(state.faith.favour);
+};
 
 // The player's attributes as they count just now: the weak with hunger are less strong.
 const attributesNow = (state: GameState) => {
@@ -841,6 +848,8 @@ const unequip = (state: GameState, slot: 'weapon' | 'armour', events: GameEvent[
   const item = equippedItem(state, slot);
   if (item == null) return true;
   if (item.blessing === 'cursed') {
+    // A thing that will not come away is known from then on for what it is.
+    item.judged = true;
     events.push({ type: 'stuck', item });
     return false;
   }
@@ -859,8 +868,59 @@ const consume = (state: GameState, item: CarriedItem) => {
   state.inventory = state.inventory.filter((other) => other !== item);
 };
 
+// Puts a carried thing on the floor where the player stands. A cursed thing in use stays where it is.
+const putDown = (state: GameState, player: Actor, item: CarriedItem, events: GameEvent[]) => {
+  const slot = slotOf(state, item);
+  if (slot != null && !unequip(state, slot, events)) return false;
+  consume(state, item);
+  const { letter: _letter, ...loose } = item;
+  const dropped: Item = { ...loose, x: player.x, y: player.y };
+  state.items.push(dropped);
+  events.push({ type: 'dropped', item: dropped, x: player.x, y: player.y });
+  // An altar shows how the gods regard what is laid on it.
+  if (altarAt(state.level, player.x, player.y) != null && dropped.judged !== true) {
+    dropped.judged = true;
+    events.push({ type: 'judged', item: dropped, x: player.x, y: player.y });
+  }
+  return true;
+};
+
 /** The commands that can be given a thing lying where the player stands, as well as one they carry. */
 const fromFloor: ReadonlySet<Command['type']> = new Set(['drink', 'read', 'wield', 'wear']);
+
+// The glyph is taken, and the gods know it. The player's own god speaks to
+// them: it offers a gift for the glyph's return if they are in its good
+// graces, and only demands it if they are not. Every other god sends a
+// hunter, each to wait on a level of its own on the way up. One with no god
+// has all five against them, and no prayer of theirs is safe again.
+const rouseGods = (state: GameState, events: GameEvent[]) => {
+  const { faith } = state;
+  if (faith.bargain != null || faith.forsaken === true) return;
+  if (faith.god == null) {
+    faith.forsaken = true;
+  } else {
+    const gift = faith.favour >= 0 && state.luck >= 0;
+    faith.bargain = gift ? 'offered' : 'demanded';
+    events.push({ type: 'godSpoke', god: faith.god, gift });
+  }
+  const angered = godIds.filter((id) => id !== faith.god);
+  // The levels between here and the way out, in an order the run decides.
+  const above = Array.from({ length: state.depth - 1 }, (_, index) => index + 1);
+  for (let index = above.length - 1; index > 0; index -= 1) {
+    const other = randomInt(state.streams.play, 0, index + 1);
+    const [held, swapped] = [above[index], above[other]];
+    if (held != null && swapped != null) [above[index], above[other]] = [swapped, held];
+  }
+  angered.forEach((id, index) => {
+    const depth = above[index % Math.max(1, above.length)];
+    if (depth == null) return;
+    const hunter = makeCreature(state.nextActorId, gods[id].hunter, 0, 0);
+    state.nextActorId += 1;
+    // It waits there as something that fell there would, and is put on the level when the player comes to it.
+    state.fallen[depth] = [...(state.fallen[depth] ?? []), hunter];
+  });
+  if (angered.length > 0) events.push({ type: 'godsAngered', gods: angered });
+};
 
 // Takes a thing from the floor into the pack, under the letter of its like or
 // the first free one. Nothing, and nothing done, if no letter is free.
@@ -874,6 +934,7 @@ const take = (state: GameState, player: Actor, item: Item, events: GameEvent[]):
   if (itemKinds[item.kind].class === 'glyph') {
     rouseLevel(state, false);
     events.push({ type: 'glyphTaken' });
+    rouseGods(state, events);
   }
   return held;
 };
@@ -1161,6 +1222,7 @@ const smite = (state: GameState, player: Actor, god: GodId, events: GameEvent[])
     const item = equippedItem(state, slot);
     if (item == null || item.blessing === 'cursed') return;
     item.blessing = 'cursed';
+    item.judged = true;
     events.push({ type: 'bound', item, slot });
   });
   const beside = strides.flatMap((dy) => strides.map((dx) => ({ x: player.x + dx, y: player.y + dy })))
@@ -1196,6 +1258,11 @@ const pray = (state: GameState, player: Actor, events: GameEvent[]) => {
     events.push({ type: 'prayed', god, outcome: need == null ? 'pleased' : 'granted', ...(need == null ? {} : { fixed: need }) });
   };
 
+  // One who took the glyph with no god has them all against them.
+  if (faith.forsaken === true) {
+    smite(state, player, roles[state.character.role].god, events);
+    return prayer.turns;
+  }
   if (faith.god == null) {
     if (altar != null) {
       join(state, altar.god, events);
@@ -1242,6 +1309,12 @@ const offer = (state: GameState, player: Actor, id: number, events: GameEvent[])
   const altar = altarAt(state.level, player.x, player.y);
   const held = carried(state, id);
   const item = held ?? state.items.find((other) => other.id === id && other.x === player.x && other.y === player.y);
+  // The glyph, on an altar of the player's own god, is the glyph returned.
+  if (altar != null && item != null && item.kind === 'glyph' && state.faith.god === altar.god) {
+    state.over = { outcome: 'won', ending: 'returned', god: altar.god };
+    events.push({ type: 'returned', god: altar.god });
+    return 1;
+  }
   if (altar == null || item == null || item.kind !== 'remains') {
     let reason: 'noAltar' | 'notCarried' | 'wrongKind' = 'wrongKind';
     if (altar == null) reason = 'noAltar';
@@ -1274,11 +1347,81 @@ const offer = (state: GameState, player: Actor, id: number, events: GameEvent[])
   return 1;
 };
 
+// Puts a creature a god has sent where it is wanted, awake and with its eyes on the player.
+const send = (state: GameState, player: Actor, kind: Parameters<typeof makeCreature>[1], x: number, y: number) => {
+  const sent = makeCreature(state.nextActorId, kind, x, y);
+  state.nextActorId += 1;
+  sent.readyAt = player.readyAt;
+  sent.aware = true;
+  sent.guard = true;
+  state.actors.push(sent);
+};
+
+// The player answers their god. To the offer made when the glyph was taken:
+// yes takes the gift, which makes them whole, lifts every curse they carry,
+// blesses what they hold and wear, and gives them all their god gives for
+// the rest of the run; no refuses it. To the asking at the way out: yes
+// hands the glyph over, and the run is won that way; no keeps it, and the
+// god comes for it in person if its gift was taken, or sends others if not.
+// Whoever comes stands on the stairs, and the way is barred while any lives.
+const answer = (state: GameState, player: Actor, yes: boolean, events: GameEvent[]) => {
+  const { faith } = state;
+  const { god } = faith;
+  if (god == null) return 0;
+  if (faith.bargain === 'offered') {
+    faith.bargain = yes ? 'taken' : 'refused';
+    if (yes) {
+      player.hp = player.maxHp;
+      state.inventory.forEach((item) => {
+        if (item.blessing === 'cursed') item.blessing = 'uncursed';
+      });
+      (['weapon', 'armour'] as const).forEach((slot) => {
+        const item = equippedItem(state, slot);
+        if (item != null) item.blessing = 'blessed';
+      });
+    }
+    events.push({ type: 'bargained', god, taken: yes });
+    return 0;
+  }
+  if (yes) {
+    state.over = { outcome: 'won', ending: 'returned', god };
+    events.push({ type: 'returned', god });
+    return 0;
+  }
+  faith.standoff = 'defied';
+  const stairs = findTerrain(state.level, 'stairsUp');
+  const inPerson = faith.bargain === 'taken';
+  if (stairs != null && actorAt(state, stairs.x, stairs.y) == null) {
+    const kinds = kindsFor(state.depth, state.growth.level);
+    const pick = () => kinds[randomInt(state.streams.play, 0, kinds.length)] ?? 'husk';
+    send(state, player, inPerson ? gods[god].self : pick(), stairs.x, stairs.y);
+    if (!inPerson) {
+      // The rest stand as near the stairs as there is room.
+      const near = [2, 1, 0, -1, -2].flatMap((dy) => [2, 1, 0, -1, -2].map((dx) => ({ x: stairs.x + dx, y: stairs.y + dy })));
+      for (let sent = 1; sent < guardCount; sent += 1) {
+        const open = near.filter(({ x, y }) => canStand(state, x, y));
+        const where = open[randomInt(state.streams.play, 0, open.length)];
+        if (where != null) send(state, player, pick(), where.x, where.y);
+      }
+    }
+  }
+  events.push({ type: 'defied', god, inPerson });
+  return 0;
+};
+
 // What the player's command does. Returns how many actions' worth of time it
 // took: walking into a wall, or asking for what can't be done, takes none,
 // and neither does choosing how to grow. What takes more than one turn, and
 // can be broken off part way, comes back as a task.
 const act = (state: GameState, player: Actor, command: Command, events: GameEvent[]): number | Task => {
+  // A god that has asked something is answered before anything else is done.
+  const asked = state.faith.bargain === 'offered' || state.faith.standoff === 'asked';
+  if (command.type === 'answer') return asked ? answer(state, player, command.yes, events) : 0;
+  if (asked) {
+    events.push({ type: 'refused', reason: 'mustAnswer' });
+    return 0;
+  }
+
   if (command.type === 'wait') {
     events.push({ type: 'waited', actorId: player.id });
     return 1;
@@ -1325,7 +1468,12 @@ const act = (state: GameState, player: Actor, command: Command, events: GameEven
         events.push({ type: 'noWayOut' });
         return 0;
       }
-      state.over = { outcome: 'won' };
+      // Whatever a god sent to bar the way must be beaten first.
+      if (state.actors.some((actor) => actor.guard === true)) {
+        events.push({ type: 'refused', reason: 'barred' });
+        return 0;
+      }
+      state.over = { outcome: 'won', ending: 'ascended' };
       events.push({ type: 'escaped' });
       return 1;
     }
@@ -1531,18 +1679,9 @@ const act = (state: GameState, player: Actor, command: Command, events: GameEven
   }
 
   if (command.type === 'drop') {
-    const slot = slotOf(state, item);
-    if (slot != null && !unequip(state, slot, events)) return 1;
-    consume(state, item);
-    const { letter: _letter, ...loose } = item;
-    const dropped: Item = { ...loose, x: player.x, y: player.y };
-    state.items.push(dropped);
-    events.push({ type: 'dropped', item: dropped, x: player.x, y: player.y });
-    // An altar shows how the gods regard what is laid on it.
-    if (altarAt(state.level, player.x, player.y) != null && dropped.judged !== true) {
-      dropped.judged = true;
-      events.push({ type: 'judged', item: dropped, x: player.x, y: player.y });
-    }
+    // However many are put down, it is one action, and it stops at a thing that will not come away.
+    const rest = (command.more ?? []).flatMap((id) => carried(state, id) ?? []);
+    [item, ...rest.filter((other) => other !== item)].every((thing) => putDown(state, player, thing, events));
     return 1;
   }
 
@@ -1567,7 +1706,10 @@ const act = (state: GameState, player: Actor, command: Command, events: GameEven
     state.equipped[slot] = item.id;
     events.push({ type: 'equipped', item, slot });
     // A cursed thing makes itself known as soon as it is in use.
-    if (item.blessing === 'cursed') events.push({ type: 'bound', item, slot });
+    if (item.blessing === 'cursed') {
+      item.judged = true;
+      events.push({ type: 'bound', item, slot });
+    }
     return 1;
   }
 
@@ -1890,6 +2032,15 @@ export const step = (state: GameState, command: Command): GameEvent[] => {
     if (since(span) > 0) state.luck -= Math.sign(state.luck);
     rot(state, player, events);
     starve(state, player, since(actionTime), fed, events);
+  }
+  // One step from the way out with the glyph, their god asks for it.
+  const { faith } = state;
+  const stairs = state.depth === 1 && faith.god != null && faith.standoff == null && state.over == null && holdsGlyph(state)
+    ? findTerrain(state.level, 'stairsUp')
+    : undefined;
+  if (stairs != null && faith.god != null && Math.max(Math.abs(stairs.x - player.x), Math.abs(stairs.y - player.y)) <= 1) {
+    faith.standoff = 'asked';
+    events.push({ type: 'glyphAsked', god: faith.god });
   }
   const every = mendingTime(state);
   if (state.over == null && every != null) {

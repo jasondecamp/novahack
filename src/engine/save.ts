@@ -2,7 +2,7 @@ import { terrainCodes } from './level';
 import type { Floor, GameState, Level, Terrain } from './types';
 
 /** Raised whenever a save written by an older build could no longer be read. */
-export const saveVersion = 7;
+export const saveVersion = 8;
 
 const terrainOf = Object.fromEntries(
   Object.entries(terrainCodes).map(([terrain, code]) => [code, terrain]),

@@ -1,4 +1,4 @@
-import { races, roles } from '../engine';
+import { gods, races, roles } from '../engine';
 import type { GameState } from '../engine';
 import { killerName } from './gameStore';
 
@@ -20,7 +20,7 @@ export type RunRecord = {
   kills: number;
   time: number;
   seed: number;
-  /** How it ended: `Escaped with the glyph`, `Killed by a hollow rat on level 3`, or `Gave up on level 2`. */
+  /** How it ended: `Kept the glyph, and rose to godhood`, `Returned the glyph to Aelthara`, `Killed by a hollow rat on level 3`, or `Gave up on level 2`. */
   ending: string;
   won: boolean;
   /** The run used cheat mode. */
@@ -31,7 +31,10 @@ const storageKey = 'novahack.records';
 const mostKept = 100;
 
 const endingOf = (over: NonNullable<GameState['over']>, depth: number) => {
-  if (over.outcome === 'won') return 'Escaped with the glyph';
+  if (over.outcome === 'won') {
+    if (over.ending === 'ascended') return 'Kept the glyph, and rose to godhood';
+    return `Returned the glyph to ${over.god == null ? 'a god' : gods[over.god].name}`;
+  }
   if (over.outcome === 'abandoned') return `Gave up on level ${depth}`;
   return `Killed by ${killerName(over.killedBy)} on level ${depth}`;
 };

@@ -21,6 +21,7 @@ export type CommandId =
   | 'descend'
   | 'ascend'
   | 'pickUp'
+  | 'dropMany'
   | 'search'
   | 'pray'
   | AimedVerb
@@ -64,6 +65,7 @@ export const commandIds: readonly CommandId[] = [
   'pray',
   ...aimedVerbs,
   ...itemVerbs,
+  'dropMany',
   'inventory',
   'look',
   'zoomIn',
@@ -101,6 +103,7 @@ export const commandLabel = (id: CommandId) => {
   if (id === 'zoomIn') return 'Zoom in';
   if (id === 'zoomOut') return 'Zoom out';
   if (id === 'pickUp') return 'Pick up';
+  if (id === 'dropMany') return 'Drop several things';
   if (id === 'search') return 'Search';
   if (id === 'pray') return 'Pray';
   if (id === 'kick') return 'Kick a door';
@@ -126,7 +129,7 @@ export const commandFor = (id: CommandId): Command | undefined => {
   if (id === 'search') return { type: 'search' };
   // Zooming and the pack are the shell's own business, an item verb has to be told which item first, an aimed
   // one which way, and a prayer is asked about before it is made.
-  if (id === 'zoomIn' || id === 'zoomOut' || id === 'look' || id === 'inventory' || id === 'pray') return undefined;
+  if (id === 'zoomIn' || id === 'zoomOut' || id === 'look' || id === 'inventory' || id === 'pray' || id === 'dropMany') return undefined;
   if (isItemVerb(id) || isAimed(id)) return undefined;
   const type = id.startsWith('dig') ? 'dig' : 'move';
   const direction = directions[id.slice(type.length) as Direction];
@@ -151,6 +154,7 @@ const build = (keys: Record<Direction, string[]>, wait: string[], kick: string[]
     wear: ['Shift+KeyW'],
     takeOff: ['Shift+KeyT'],
     drop: ['KeyD'],
+    dropMany: ['Shift+KeyD'],
     apply: ['KeyA'],
     throw: ['KeyT'],
     offer: ['KeyO'],

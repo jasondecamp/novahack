@@ -441,6 +441,20 @@
   height: calc(0.07em + 1px);
 }
 
+/* A dying creature's bar empties at once and is gone before its letter is. */
+.nh-fallen.nh-hurt::before {
+  transition-duration: 0.08s;
+  animation-name: nh-bar-out;
+  animation-duration: 0.2s;
+  animation-timing-function: ease-in;
+  animation-fill-mode: forwards;
+}
+
+@keyframes nh-bar-out {
+  0%, 50% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
 [data-health='good'] { --nh-health-colour: var(--nh-health-good); }
 [data-health='fair'] { --nh-health-colour: var(--nh-health-fair); }
 [data-health='poor'] { --nh-health-colour: var(--nh-health-poor); }
@@ -717,6 +731,11 @@
   }
 
   .nh-dying {
+    visibility: hidden;
+    animation-name: none;
+  }
+
+  .nh-fallen.nh-hurt::before {
     visibility: hidden;
     animation-name: none;
   }
