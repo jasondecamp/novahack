@@ -149,7 +149,7 @@ describe('the character sheet', () => {
     expect(inUse).toHaveTextContent('1 more in the pack.');
   });
 
-  it('says so when a cursed thing is taken up, and when a creature dies and leaves something', async () => {
+  it('says so when a cursed thing is taken up, and not for each thing a dying creature leaves', async () => {
     const user = userEvent.setup();
     const state = withLevel(createGame({ seed: 5 }), testRoom, 1, 1);
     giveItem(state, 'mace', { blessing: 'cursed' });
@@ -163,7 +163,8 @@ describe('the character sheet', () => {
     await user.keyboard('wa');
     expect(screen.getByText(/The mace fuses to your hand\. It is cursed/)).toBeInTheDocument();
     for (let blow = 0; blow < 40 && state.actors.includes(knight); blow += 1) await user.keyboard('{ArrowRight}');
-    expect(screen.getByText('It leaves a dagger.')).toBeInTheDocument();
+    expect(state.items.some((item) => item.id === 900)).toBe(true);
+    expect(screen.queryByText(/It leaves/)).not.toBeInTheDocument();
   });
 
   it('offers points to spend only when there are points, and spends them', async () => {
@@ -303,8 +304,8 @@ describe('the end of a run', () => {
     await user.click(map());
     await user.keyboard('{Shift>}[Comma]{/Shift}');
     expect(screen.getByText('You climb out into the light, the glyph still in your hand.')).toBeInTheDocument();
-    expect(screen.getByRole('region', { name: 'The run is over' })).toHaveTextContent('You escaped with the glyph');
+    expect(screen.getByRole('region', { name: 'The run is over' })).toHaveTextContent('You find that you can no longer be written');
     expect(screen.queryByRole('button', { name: /Restart this level/ })).not.toBeInTheDocument();
-    expect(readRecords()[0]).toMatchObject({ ending: 'Escaped with the glyph', won: true });
+    expect(readRecords()[0]).toMatchObject({ ending: 'Kept the glyph, and rose to godhood', won: true });
   });
 });

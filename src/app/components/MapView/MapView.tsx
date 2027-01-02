@@ -10,12 +10,14 @@ import { useGameSnapshot, useGameStore } from '../../GameContext';
 import { inspectThing, inspectTile } from '../../inspect';
 import type { Inspection } from '../../inspect';
 import { floorVerbs, verbApplies, verbNothing, verbQuestion } from '../../itemVerbs';
-import type { Pending } from '../../itemVerbs';
+import type { Pending, Tick } from '../../itemVerbs';
 import {
   commandFor, commandIdForKey, commandLabel, directionOf, isAimed, isItemVerb, itemVerbs, keyLabel, keyOf,
 } from '../../keyMap';
 import type { CommandId, ItemVerb, KeyMap } from '../../keyMap';
-import { entryFor, floorGroup, nothingKey, packGroups, pileGroups, verbGroups } from '../../menus';
+import {
+  entryFor, floorGroup, growCount, nothingKey, packGroups, pileGroups, regards, tickEntry, tickWhere, tickedIds, verbGroups,
+} from '../../menus';
 import type { MenuEntry, MenuGroup } from '../../menus';
 import { altarAt, getPlayer, gods, roles } from '../../../engine';
 import type { GodId, RoleId } from '../../../engine';
@@ -31,7 +33,8 @@ type MapViewProps = {
   pending: Pending | null;
   onPending: (pending: Pending | null) => void;
   /** Carries out a verb on a thing, carried or lying where the player stands, once they have said which. */
-  onVerb: (verb: ItemVerb, item: { id: number }) => void;
+  /** `count` is how many of a stack, for the verbs that take a number: without it, the whole stack. */
+  onVerb: (verb: ItemVerb, item: { id: number }, count?: number) => void;
   onInspect: (inspection: Inspection) => void;
 };
 
@@ -79,7 +82,7 @@ const visionMatrices = {
  */
 export const MapView = ({ keyMap, display, pending, onPending, onVerb, onInspect }: MapViewProps) => {
   const store = useGameStore();
-  const { inventory, floor, character, ending, alert, god } = useGameSnapshot();
+  const { inventory, floor, character, ending, alert, god, question } = useGameSnapshot();
   const { role } = character;
   const container = useRef<HTMLDivElement>(null);
   const view = useRef<View | null>(null);
@@ -133,15 +136,19 @@ export const MapView = ({ keyMap, display, pending, onPending, onVerb, onInspect
   // The menu for what is pending, if it is a question with a list of answers.
   const menuFor = (waiting: Pending): MenuModel | undefined => {
     if (waiting.type === 'item') {
-      const { verb, all } = waiting;
+      const { verb, all, count } = waiting;
+      // A number typed first says how many of a stack to drop. The other verbs take one thing, and the digits are the floor's.
+      const counted = verb === 'drop';
       const groups = verbGroups(verb, inventory, floor, all);
       const suited = verbGroups(verb, inventory, floor).flatMap((group) => group.entries).length;
       const everything = verbGroups(verb, inventory, floor, true).flatMap((group) => group.entries).length;
-      const widen = () => onPending({ type: 'item', verb, all: !all });
+      const widen = () => onPending({ type: 'item', verb, all: !all, count });
       return {
         title: verbQuestion[verb],
+        lines: count == null ? [] : [`Count: ${count}`],
         groups,
         hints: [
+          ...(counted ? [{ keys: 'number', does: 'how many of a stack' }] : []),
           { keys: groups.some((group) => group.entries.some((entry) => entry.from === 'floor')) ? 'letter or number' : 'letter', does: 'choose' },
           ...(everything > suited ? [{ keys: '*', does: all ? 'only what suits' : 'everything carried', act: widen }] : []),
           { keys: 'Esc', does: 'cancel', act: close },
@@ -149,40 +156,81 @@ export const MapView = ({ keyMap, display, pending, onPending, onVerb, onInspect
         onEntry: (entry) => {
           close();
           // To wield nothing is to put away what is in hand.
-          onVerb(entry.key === nothingKey ? 'takeOff' : verb, entry);
+          onVerb(entry.key === nothingKey ? 'takeOff' : verb, entry, count);
         },
         leave: close,
         onKey: (key) => {
           if (key === '*' && everything > suited) widen();
+          else if (counted && /^\d$/.test(key)) onPending({ type: 'item', verb, all, count: growCount(count, key) });
         },
       };
     }
     if (waiting.type === 'pile') {
-      const { ticked } = waiting;
-      const tick = (next: readonly number[]) => onPending({ type: 'pile', ticked: next });
-      const tickAll = () => tick(floor.map((entry) => entry.id));
+      const { from, ticked, count } = waiting;
+      const entries = from === 'floor' ? floor : inventory;
+      const tick = (next: readonly Tick[], nextCount?: number) =>
+        onPending({ type: 'pile', from, ticked: next, count: nextCount });
+      const tickAll = () => tick(entries.map((entry) => ({ id: entry.id })));
       const tickNone = () => tick([]);
-      const takeTicked = () => {
+      const carryOut = () => {
         close();
-        const items = floor.filter((entry) => ticked.includes(entry.id)).flatMap((entry) => entry.ids);
-        if (items.length > 0) store.dispatch({ type: 'pickUp', items });
+        const [first, ...more] = tickedIds(ticked, entries);
+        if (first == null) return;
+        if (from === 'floor') store.dispatch({ type: 'pickUp', items: [first, ...more] });
+        else store.dispatch({ type: 'drop', item: first, more });
       };
+      // Only the regards that something here has are offered.
+      const sweeps = regards.filter((regard) => entries.some(regard.suits));
       return {
-        title: 'Pick up what?',
-        groups: pileGroups(floor, ticked),
+        title: from === 'floor' ? 'Pick up what?' : 'Drop what?',
+        lines: count == null ? [] : [`Count: ${count}`],
+        groups: from === 'floor' ? pileGroups(floor, ticked) : packGroups(inventory, ticked),
         hints: [
           { keys: 'letter', does: 'tick' },
+          { keys: 'number', does: 'how many of a stack' },
           { keys: ',', does: 'all', act: tickAll },
           { keys: '-', does: 'none', act: tickNone },
-          { keys: 'Enter', does: 'take', act: takeTicked },
+          ...sweeps.map((regard) => ({ keys: regard.key, does: regard.does, act: () => tick(tickWhere(ticked, entries, regard.suits)) })),
+          { keys: 'Enter', does: from === 'floor' ? 'take' : 'drop', act: carryOut },
           { keys: 'Esc', does: 'cancel', act: close },
         ],
-        onEntry: (entry) => tick(ticked.includes(entry.id) ? ticked.filter((id) => id !== entry.id) : [...ticked, entry.id]),
+        onEntry: (entry) => {
+          const stack = entries.find((made) => made.id === entry.id);
+          if (stack != null) tick(tickEntry(ticked, stack, count));
+        },
         leave: close,
         onKey: (key) => {
+          const sweep = sweeps.find((regard) => regard.key === key);
           if (key === ',') tickAll();
           else if (key === '-') tickNone();
-          else if (key === 'Enter') takeTicked();
+          else if (key === 'Enter') carryOut();
+          else if (/^\d$/.test(key)) tick(ticked, growCount(count, key));
+          else if (sweep != null) tick(tickWhere(ticked, entries, sweep.suits));
+        },
+      };
+    }
+    if (waiting.type === 'question') {
+      const name = god == null ? 'Your god' : gods[god].name;
+      const reply = (yes: boolean) => () => store.dispatch({ type: 'answer', yes });
+      const bargain = waiting.about === 'bargain';
+      return {
+        title: bargain ? `${name} offers you a gift` : `${name} asks for the glyph`,
+        lines: bargain
+          ? [
+            '"Return it to me." Say yes, and you are made whole, every curse you carry is lifted, what you bear is blessed, and all your god gives is yours for the rest of the run.',
+            'It is a promise. A god whose gift was taken comes in person for one who breaks it.',
+          ]
+          : ['Give it up, and the run ends here, won. Keep it, and you must fight your way out past whatever comes for it.'],
+        groups: [],
+        hints: bargain
+          ? [{ keys: 'y', does: 'take the gift', act: reply(true) }, { keys: 'n', does: 'refuse it', act: reply(false) }]
+          : [{ keys: 'y', does: 'give up the glyph', act: reply(true) }, { keys: 'n', does: 'keep it', act: reply(false) }],
+        onEntry: () => undefined,
+        // There is no leaving it unanswered.
+        leave: () => undefined,
+        onKey: (key) => {
+          if (key === 'y') reply(true)();
+          else if (key === 'n') reply(false)();
         },
       };
     }
@@ -271,7 +319,35 @@ export const MapView = ({ keyMap, display, pending, onPending, onVerb, onInspect
     return undefined;
   };
 
-  const menu = pending == null ? undefined : menuFor(pending);
+  // A god's question comes before whatever else was pending, and is put whether or not a key was pressed for it.
+  const waitingFor: Pending | null = question == null ? pending : { type: 'question', about: question };
+  const menu = waitingFor == null ? undefined : menuFor(waitingFor);
+
+  // Starts a command a key is bound to. `count` is a number typed before it, which picking up and dropping heed.
+  const begin = (id: CommandId, count?: number) => {
+    const command = commandFor(id);
+    if (id === 'pickUp') {
+      // One thing, or several alike, is taken at once. A pile of different things is chosen from.
+      const [only] = floor;
+      if (floor.length > 1) onPending({ type: 'pile', from: 'floor', ticked: [], count });
+      else store.dispatch({ type: 'pickUp', items: only?.ids.slice(0, count ?? only.ids.length) });
+    } else if (command != null) store.dispatch(command);
+    else if (id === 'zoomIn') css3d.current?.zoomBy(1);
+    else if (id === 'zoomOut') css3d.current?.zoomBy(-1);
+    else if (isAimed(id)) onPending({ type: 'direction', use: id });
+    else if (id === 'inventory') onPending({ type: 'pack' });
+    else if (id === 'pray') onPending({ type: 'pray' });
+    else if (id === 'dropMany') {
+      if (inventory.length > 0) onPending({ type: 'pile', from: 'pack', ticked: [], count });
+      else store.say(verbNothing.drop);
+    } else if (id === 'look') {
+      const player = store.getState().actors.find((actor) => actor.id === store.getState().playerId);
+      if (player != null) lookAt(player.x, player.y);
+    } else if (isItemVerb(id)) {
+      if (verbGroups(id, inventory, floor).length > 0) onPending({ type: 'item', verb: id, all: false, count: id === 'drop' ? count : undefined });
+      else store.say(verbNothing[id]);
+    }
+  };
 
   const handlePending = (event: KeyboardEvent, waiting: Pending) => {
     const key = keyOf(event);
@@ -280,7 +356,14 @@ export const MapView = ({ keyMap, display, pending, onPending, onVerb, onInspect
     const id = commandIdForKey(keyMap, key);
     const direction = id == null ? undefined : directionOf(id);
 
-    if (waiting.type === 'item' || waiting.type === 'pile' || waiting.type === 'pack' || waiting.type === 'thing' || waiting.type === 'pray') {
+    if (waiting.type === 'count') {
+      // More digits make the number longer. Picking up and dropping take it; any other key only puts it away.
+      if (/^\d$/.test(event.key)) onPending({ type: 'count', count: growCount(waiting.count, event.key) ?? waiting.count });
+      else {
+        onPending(null);
+        if (id === 'pickUp' || id === 'drop' || id === 'dropMany') begin(id, waiting.count);
+      }
+    } else if (waiting.type !== 'direction' && waiting.type !== 'look') {
       // A menu is left only by Escape: a key that means nothing to it is let go by.
       const entry = menu == null ? undefined : entryFor(menu.groups, event.key);
       const box = menuBox.current;
@@ -315,37 +398,28 @@ export const MapView = ({ keyMap, display, pending, onPending, onVerb, onInspect
       store.acknowledge();
       return;
     }
-    if (pending != null) {
-      handlePending(event, pending);
+    if (waitingFor != null) {
+      handlePending(event, waitingFor);
       return;
     }
     const key = keyOf(event);
     const id = key == null ? undefined : commandIdForKey(keyMap, key);
+    // A number on the top row, if it is bound to nothing, is how many the next command is for.
+    if (id == null && /^[1-9]$/.test(event.key) && key != null && !event.shiftKey) {
+      event.preventDefault();
+      onPending({ type: 'count', count: Number(event.key) });
+      return;
+    }
     if (id == null) return;
     event.preventDefault();
-    const command = commandFor(id);
-    if (id === 'pickUp') {
-      // One thing, or several alike, is taken at once. A pile of different things is chosen from.
-      if (floor.length > 1) onPending({ type: 'pile', ticked: [] });
-      else store.dispatch({ type: 'pickUp', items: floor[0]?.ids });
-    } else if (command != null) store.dispatch(command);
-    else if (id === 'zoomIn') css3d.current?.zoomBy(1);
-    else if (id === 'zoomOut') css3d.current?.zoomBy(-1);
-    else if (isAimed(id)) onPending({ type: 'direction', use: id });
-    else if (id === 'inventory') onPending({ type: 'pack' });
-    else if (id === 'pray') onPending({ type: 'pray' });
-    else if (id === 'look') {
-      const player = store.getState().actors.find((actor) => actor.id === store.getState().playerId);
-      if (player != null) lookAt(player.x, player.y);
-    } else if (isItemVerb(id)) {
-      if (verbGroups(id, inventory, floor).length > 0) onPending({ type: 'item', verb: id, all: false });
-      else store.say(verbNothing[id]);
-    }
+    begin(id);
   };
 
   let asking: string | undefined;
   if (pending?.type === 'direction') {
     asking = 'Which way? Press a direction, or Escape to cancel.';
+  } else if (pending?.type === 'count') {
+    asking = `Count: ${pending.count}. Now pick up or drop; any other key cancels.`;
   } else if (pending?.type === 'look') {
     asking = 'Looking around. Move with the direction keys; any other key stops.';
   }

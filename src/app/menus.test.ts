@@ -1,13 +1,15 @@
 // @vitest-environment node
 import type { CarriedEntry, FloorEntry } from './gameStore';
-import { entryFor, floorGroup, packGroups, pileGroups, verbGroups } from './menus';
+import {
+  entryFor, floorGroup, growCount, packGroups, pileGroups, regards, tickEntry, tickWhere, tickedIds, verbGroups,
+} from './menus';
 
 const carried = (letter: string, name: string, itemClass: CarriedEntry['class'], slot?: CarriedEntry['slot']): CarriedEntry => ({
-  id: letter.charCodeAt(0), letter, name, kind: 'dagger', class: itemClass, slot, weight: 400, count: 1,
+  id: letter.charCodeAt(0), letter, name, kind: 'dagger', class: itemClass, slot, weight: 400, count: 1, ids: [letter.charCodeAt(0)], blessing: undefined,
 });
 
-const lying = (id: number, name: string, itemClass: FloorEntry['class'], count = 1): FloorEntry => ({
-  id, ids: [id], name, kind: 'dagger', class: itemClass, weight: 400, count,
+const lying = (id: number, name: string, itemClass: FloorEntry['class'], count = 1, blessing?: FloorEntry['blessing']): FloorEntry => ({
+  id, ids: Array.from({ length: count }, (_, index) => id + index * 100), name, kind: 'dagger', class: itemClass, weight: 400, count, blessing,
 });
 
 const pack = [
@@ -37,7 +39,7 @@ describe('menus', () => {
   });
 
   it('lists a pile by kind, by letters of its own in the order shown, with what is ticked', () => {
-    const groups = pileGroups(floor, [2]);
+    const groups = pileGroups(floor, [{ id: 2 }]);
     expect(keys(groups)).toEqual(['Weapons: a', 'Inks: b', 'Pages: c']);
     expect(groups.flatMap((group) => group.entries).map((entry) => entry.name)).toEqual(['club', 'blue ink', 'torn page']);
     expect(groups.flatMap((group) => group.entries).map((entry) => entry.ticked)).toEqual([false, true, false]);
@@ -65,5 +67,30 @@ describe('menus', () => {
     expect(entryFor(groups, 'b')?.name).toBe('red ink');
     expect(entryFor(groups, '1')?.name).toBe('blue ink');
     expect(entryFor(groups, 'z')).toBeUndefined();
+  });
+
+  it('ticks a line and clears it, or ticks as many of a stack as the number typed, and no more than there are', () => {
+    const stack = { id: 2, count: 6 };
+    expect(tickEntry([], stack)).toEqual([{ id: 2 }]);
+    expect(tickEntry([{ id: 2 }, { id: 1 }], stack)).toEqual([{ id: 1 }]);
+    expect(tickEntry([], stack, 4)).toEqual([{ id: 2, count: 4 }]);
+    expect(tickEntry([{ id: 2, count: 4 }], stack, 8)).toEqual([{ id: 2 }]);
+  });
+
+  it('ticks every line the gods regard one way, and names one id for each thing ticked', () => {
+    const heap = [lying(1, 'club', 'weapon', 1, 'cursed'), lying(2, 'blue ink', 'ink', 3), lying(3, 'mace', 'weapon', 1, 'cursed')];
+    const suits = (key: string) => regards.find((regard) => regard.key === key)?.suits ?? (() => false);
+    expect(tickWhere([{ id: 2, count: 2 }], heap, suits('C'))).toEqual([{ id: 2, count: 2 }, { id: 1 }, { id: 3 }]);
+    expect(tickWhere([], heap, suits('X'))).toEqual([{ id: 2 }]);
+    expect(tickWhere([], heap, suits('B'))).toEqual([]);
+    expect(tickedIds([{ id: 2, count: 2 }, { id: 3 }], heap)).toEqual([2, 102, 3]);
+    expect(tickedIds([{ id: 2 }], heap)).toEqual([2, 102, 202]);
+  });
+
+  it('makes a number of the digits typed, and none of nought', () => {
+    expect(growCount(undefined, '8')).toBe(8);
+    expect(growCount(8, '0')).toBe(80);
+    expect(growCount(undefined, '0')).toBeUndefined();
+    expect(growCount(9999, '9')).toBe(9999);
   });
 });

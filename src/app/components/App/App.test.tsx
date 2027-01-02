@@ -279,6 +279,58 @@ describe('App', () => {
     expect(statusValue('Turn')).toBe('2');
   });
 
+  it('drops a whole stack, or as many as the number typed, and picks up by number too', async () => {
+    const user = userEvent.setup();
+    const state = withLevel(createGame({ seed: 5 }), testRoom, 1, 1);
+    state.inventory = [];
+    state.equipped = {};
+    const inks = Array.from({ length: 6 }, () => giveItem(state, 'inkOfMending'));
+    const letter = inks[0]?.letter ?? '';
+    const held = () => carried(state).length;
+    render(<App game={state} random={random} />);
+    await user.click(map());
+
+    await user.keyboard(`d4${letter}`);
+    expect(held()).toBe(2);
+    // A number before the comma is how many of the stack underfoot to take; more than there are takes them all.
+    await user.keyboard('3[Comma]');
+    expect(held()).toBe(5);
+    await user.keyboard('12');
+    expect(screen.getByRole('status')).toHaveTextContent('Count: 12.');
+    await user.keyboard('[Comma]');
+    expect(held()).toBe(6);
+    // Without a number the whole stack goes, in one turn.
+    await user.keyboard(`d${letter}`);
+    expect(held()).toBe(0);
+    expect(statusValue('Turn')).toBe('4');
+    expect(screen.getByText('You put down 6 things.')).toBeInTheDocument();
+  });
+
+  it('drops several things at once, ticked one by one, by number, or by how the gods regard them', async () => {
+    const user = userEvent.setup();
+    const state = withLevel(createGame({ seed: 5 }), testRoom, 1, 1);
+    state.inventory = [];
+    state.equipped = {};
+    const inks = Array.from({ length: 3 }, () => giveItem(state, 'inkOfMending'));
+    giveItem(state, 'dagger', { blessing: 'cursed' }).judged = true;
+    giveItem(state, 'mace', { blessing: 'cursed' }).judged = true;
+    giveItem(state, 'shortSword');
+    render(<App game={state} random={random} />);
+    await user.click(map());
+
+    await user.keyboard('{Shift>}D{/Shift}');
+    expect(menu()).toHaveAccessibleName('Drop what?');
+    // Nothing carried is known to be blessed, so that is not offered.
+    expect(within(menu()).queryByRole('button', { name: 'B blessed' })).not.toBeInTheDocument();
+    await user.keyboard(`{Shift>}C{/Shift}2${inks[0]?.letter ?? ''}`);
+    expect(within(menu()).getAllByRole('button', { pressed: true })).toHaveLength(3);
+    expect(within(menu()).getByRole('button', { name: /vial of/ })).toHaveTextContent('[2]');
+    await user.keyboard('{Enter}');
+    noMenu();
+    expect(carried(state).sort()).toEqual(['inkOfMending', 'shortSword']);
+    expect(statusValue('Turn')).toBe('1');
+  });
+
   it('offers what lies underfoot to the verbs that can take it, by number', async () => {
     const user = userEvent.setup();
     const state = withLevel(createGame({ seed: 5 }), testRoom, 1, 1);
@@ -463,12 +515,54 @@ describe('App', () => {
 
     await user.keyboard('o');
     noMenu();
-    expect(screen.getByText('You have no remains to offer.')).toBeInTheDocument();
+    expect(screen.getByText('You have nothing to offer.')).toBeInTheDocument();
     placeItem(state, 'remains', 1, 1, { of: 'hollowRat', died: state.time });
     await user.keyboard('[Period]o');
     expect(menu()).toHaveAccessibleName('Offer which?');
     await user.keyboard('1');
     expect(screen.getByText('The remains are consumed in a flash of light. Aelthara is pleased.')).toBeInTheDocument();
+  });
+
+  it('puts a god\'s questions over the map until they are answered, and tells the ending chosen', async () => {
+    const user = userEvent.setup();
+    const state = withLevel(createGame({ seed: 5 }), testRoom, 4, 6);
+    state.faith = { god: 'corvane', favour: 5, wait: 0 };
+    placeItem(state, 'glyph', 4, 6);
+    render(<App game={state} random={random} />);
+    await user.click(map());
+
+    // Taking the glyph in a god's good graces brings its offer, and nothing else can be done first.
+    await user.keyboard('[Comma]');
+    expect(menu()).toHaveAccessibleName('Corvane offers you a gift');
+    await user.keyboard('{Escape}{ArrowLeft}');
+    expect(menu()).toHaveAccessibleName('Corvane offers you a gift');
+    expect(statusValue('Turn')).toBe('1');
+    await user.keyboard('y');
+    noMenu();
+    expect(screen.getByRole('list', { name: 'Messages' })).toHaveTextContent('You give your word.');
+
+    // One step from the way out, the god asks for it.
+    await user.keyboard('{ArrowLeft}');
+    expect(menu()).toHaveAccessibleName('Corvane asks for the glyph');
+    await user.click(within(menu()).getByRole('button', { name: 'y give up the glyph' }));
+    noMenu();
+    expect(screen.getByRole('region', { name: 'The run is over' })).toHaveTextContent('You give the glyph to Corvane');
+    expect(screen.getByRole('region', { name: 'Past runs' })).toHaveTextContent('Returned the glyph to Corvane');
+  });
+
+  it('names a god that kills the player without an article', async () => {
+    const user = userEvent.setup();
+    const state = withLevel(createGame({ seed: 5 }), testRoom, 3, 6);
+    state.faith = { god: 'corvane', favour: 0, wait: 0, bargain: 'taken', standoff: 'asked' };
+    giveItem(state, 'glyph');
+    getPlayer(state).hp = 1;
+    render(<App game={state} random={random} />);
+    await user.click(map());
+    await user.keyboard('n');
+    expect(screen.getByRole('alert')).toHaveTextContent('Corvane comes to take it in person');
+    expect(map().querySelector('.nh-boss')).toHaveAccessibleName('Corvane');
+    for (let turn = 0; turn < 60 && screen.queryByText('You die.') == null; turn += 1) await user.keyboard('[Period]');
+    expect(screen.getByRole('region', { name: 'The run is over' })).toHaveTextContent('Killed by Corvane on level 1');
   });
 
   it('looks through the pack in a menu, and closely at one thing, acting on it by its verb\'s key', async () => {

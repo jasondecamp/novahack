@@ -114,9 +114,15 @@ export const App = ({ game, seed, depth, random }: AppProps) => {
   // A verb and the thing it is for, from a menu or from the inventory panel.
   // Using a tool or throwing a thing asks which way first; everything else is
   // a command for the game.
-  const performVerb = (verb: ItemVerb, entry: { id: number }) => {
+  const performVerb = (verb: ItemVerb, entry: { id: number }, count?: number) => {
     if (verb === 'apply' || verb === 'throw') {
       setPending({ type: 'direction', item: entry.id, use: verb === 'throw' ? 'throw' : 'dig' });
+    } else if (verb === 'drop') {
+      // A stack is put down whole, or as many of it as were asked for.
+      const { inventory } = store.getState();
+      const letter = inventory.find((item) => item.id === entry.id)?.letter;
+      const others = inventory.filter((item) => item.letter === letter && item.id !== entry.id).map((item) => item.id);
+      store.dispatch({ type: 'drop', item: entry.id, more: others.slice(0, count == null ? others.length : Math.max(0, count - 1)) });
     } else {
       store.dispatch({ type: verb, item: entry.id });
     }

@@ -1,19 +1,21 @@
 import {
-  abandonRun, createGame, creatureKind, describeItem, experienceToGo, fighting, getPlayer, holdsGlyph, hungerStage, itemKinds, itemLetters,
+  abandonRun, createGame, creatureKind, describeItem, experienceToGo, fighting, getPlayer, godIds, gods, holdsGlyph, hungerStage, itemKinds, itemLetters,
   loadGame, markCheated, rankNames, roles, saveGame, skillIds, stacksWith, step, trainingFor, trapKind,
 } from '../engine';
 import type {
-  AttributeName, Attributes, Character, Command, GameEvent, GameOptions, GameState, GodId, HungerStage, Item, ItemClass, ItemId, SkillId,
+  AttributeName, Attributes, Blessing, Character, Command, GameEvent, GameOptions, GameState, GodId, HungerStage, Item, ItemClass, ItemId, SkillId,
   TraitId,
 } from '../engine';
 import { itemType } from '../render/typography';
 import type { View } from '../render/view';
-import { seenHere } from './inspect';
+import { seenHere, severalFrom } from './inspect';
 import { alertFor, describeEvent } from './messages';
 
 /** One thing the player carries, as the inventory panel shows it. */
 export type CarriedEntry = {
   id: number;
+  /** Every one of them under the letter, this one first. */
+  ids: readonly number[];
   letter: string;
   /** What the player knows it as. */
   name: string;
@@ -25,6 +27,8 @@ export type CarriedEntry = {
   weight: number;
   /** How many are carried under the letter. Only things that are alike in every way stack. */
   count: number;
+  /** How the gods regard it, if the player knows. */
+  blessing: Blessing | undefined;
 };
 
 /** Things lying where the player stands, as a menu shows them: those alike in every way are one entry. */
@@ -38,6 +42,8 @@ export type FloorEntry = {
   class: ItemClass;
   weight: number;
   count: number;
+  /** How the gods regard it, if the player knows. */
+  blessing: Blessing | undefined;
 };
 
 /** A skill, as the character sheet shows it. */
@@ -93,6 +99,8 @@ export type GameSnapshot = {
   hunger: HungerStage;
   /** The god the player worships, if they have one. */
   god: GodId | undefined;
+  /** What their god is waiting to be answered, if anything: whether they take its gift for the glyph, or whether they hand the glyph over. */
+  question: 'bargain' | 'handOver' | undefined;
   /** What the last step told the player that they must not miss. One to `hold` stays until a key is pressed. */
   alert: { text: string; hold: boolean } | undefined;
   /** The most recent messages, oldest first. */
@@ -149,8 +157,15 @@ const floorEntries = (state: GameState): FloorEntry[] => {
       class: itemKinds[top.kind].class,
       weight: itemType(top).weight,
       count: stack.length,
+      blessing: top.judged === true ? top.blessing : undefined,
     }];
   });
+};
+
+const questionOf = (state: GameState): GameSnapshot['question'] => {
+  if (state.over != null) return undefined;
+  if (state.faith.bargain === 'offered') return 'bargain';
+  return state.faith.standoff === 'asked' ? 'handOver' : undefined;
 };
 
 /** How fed the player is, as the status shows it: nothing, when they are neither full nor in want. */
@@ -172,6 +187,9 @@ const otherEnds: Record<string, string> = {
 export const killerName = (killedBy: string) => {
   const end = otherEnds[killedBy];
   if (end != null) return end;
+  // A god has a name, and needs no article.
+  const god = godIds.find((id) => gods[id].self === killedBy);
+  if (god != null) return gods[god].name;
   const thing = killedBy in itemKinds ? itemKinds[killedBy as keyof typeof itemKinds].name : undefined;
   const name = creatureKind(killedBy)?.name ?? trapKind(killedBy)?.name ?? thing ?? 'something';
   return /^[A-Z]/.test(name) ? `the ${name}` : withArticle(name);
@@ -234,15 +252,18 @@ export const createGameStore = (from: GameOptions | GameState): GameStore => {
           let slot: CarriedEntry['slot'];
           if (state.equipped.weapon === item.id) slot = 'weapon';
           else if (state.equipped.armour === item.id) slot = 'armour';
+          const ids = [item.id, ...state.inventory.filter((other) => other.letter === item.letter && other !== item).map((other) => other.id)];
           return {
             id: item.id,
+            ids,
             letter: item.letter,
             name: describeItem(item, state.lore),
             kind: item.kind,
             class: itemKinds[item.kind].class,
             slot,
             weight: itemType(item).weight,
-            count: state.inventory.filter((other) => other.letter === item.letter).length,
+            count: ids.length,
+            blessing: item.judged === true ? item.blessing : undefined,
           };
         }),
       floor: floorEntries(state),
@@ -257,6 +278,7 @@ export const createGameStore = (from: GameOptions | GameState): GameStore => {
       ending: state.over,
       hunger: hungerStage(state.nutrition),
       god: state.faith.god,
+      question: questionOf(state),
       alert: state.over == null ? alert : undefined,
       messages,
     };
@@ -265,9 +287,17 @@ export const createGameStore = (from: GameOptions | GameState): GameStore => {
 
   const publish = (events: readonly GameEvent[]) => {
     if (events.length === 0) return;
-    const added = events
-      .map((event) => describeEvent(event, state))
-      .filter((message) => message != null);
+    // More things taken up or put down than would be listed underfoot are told as a number.
+    const handled = (type: 'pickedUp' | 'dropped') => events.filter((event) => event.type === type).length;
+    const added = events.flatMap((event, index) => {
+      if (event.type === 'judged' && handled('dropped') >= severalFrom) return [];
+      if ((event.type === 'pickedUp' || event.type === 'dropped') && handled(event.type) >= severalFrom) {
+        const { type } = event;
+        if (events.findIndex((other) => other.type === type) !== index) return [];
+        return [`You ${type === 'dropped' ? 'put down' : 'pick up'} ${handled(type)} things.`];
+      }
+      return describeEvent(event, state) ?? [];
+    });
     // On coming to stand somewhere, by any means, the player notices what lies there.
     const arrived = events.some((event) =>
       (event.type === 'moved' && event.actorId === state.playerId) || event.type === 'arrived');

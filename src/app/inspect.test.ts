@@ -109,4 +109,12 @@ describe('seenHere', () => {
     expect(seenHere(state)).toBe('You see here: a pickaxe, a short sword.');
     expect(getPlayer(state)).toMatchObject({ x: 1, y: 1 });
   });
+
+  it('does not name them one by one when there are five or more', () => {
+    const state = inRoom();
+    Array.from({ length: 5 }, () => placeItem(state, 'dagger', 1, 1));
+    expect(seenHere(state)).toBe('There are several things here.');
+    Array.from({ length: 5 }, () => placeItem(state, 'dagger', 1, 1));
+    expect(seenHere(state)).toBe('There are many things here.');
+  });
 });

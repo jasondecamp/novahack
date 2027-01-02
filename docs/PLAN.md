@@ -165,15 +165,16 @@ A working draft. Each author has two names, both made up for this world and not 
   - *Offering* is `o`: fresh remains, no more than 50 turns old, on an altar of one's own god (NetHack's figure). They are worth the creature's toughness and one. That much favour is gained and twelve times as many turns come off the wait; bad luck is eased by a point, or wiped out if the wait is gone; with no wait left, good luck gains a point. These are NetHack's effects in round figures.
   - *What each god gives and takes today* is a thin version of the table above, kept to what the game has. Aelthara: what is found on a new level or left by the dead is better regarded one time in ten for each step. Zenaris: a thrown thing goes a tile further and does a point more, and blows in hand a point less. Morrowgast: the dead leave things oftener and as if from a level deeper, and an ink of mending gives two less. Corvane: a step quieter, and searching a step easier. Harkwright: a charge does two more and armour turns one more aside, and the player is heard a step further off. Corvane's price and Aelthara's wait for spellcasting and technology.
   - *Not built, and wanted:* a god's own punishments in place of the one smiting (the plan's pool of each author's habits); tainted remains killing unless prayed away, as in NetHack; gifts of a god's own magical things; altars in the colours of their gods.
-- **The glyph and the gods.** Settled, and not built: it is the second half of this work.
-  - *On taking the glyph, with a god and in good graces* (in favour, and luck not bad): the god speaks, and offers a gift for a promise to "return it to me". The player says yes or no. The gift is a boon now (health made whole, curses lifted, what is in use blessed, the god's own gift at its fullest for the rest of the run) and, once there are such things, may be a magical thing of the god's genre.
+- **The glyph and the gods.**
+  - *On taking the glyph, with a god and in good graces* (in favour, and luck not bad): the god speaks, and offers a gift for a promise to "return it to me". The player says yes or no. The gift is a boon now (health made whole, every curse carried lifted, what is in hand and worn blessed, and all the god gives for the rest of the run, whatever the player's favour) and, once there are such things, may be a magical thing of the god's genre. The question stays over the map until it is answered, and nothing else can be done first.
   - *With a god and out of favour:* the god demands the glyph and offers nothing.
   - *Either way* the other four gods are angered, and each sends one hunter from its genre into the dungeon to stop the player. Prayer goes on as before.
   - *With no god:* all five are angered and all five send a hunter, and prayer is never safe again.
-  - *The hunters* are one to a god, each a cliché of its genre: the Chosen One (Aelthara), the Retrieval Unit (Zenaris), the Follower (Morrowgast), the Hired Gun (Corvane), the Clockwork Bailiff (Harkwright). Each waits on the way up, awake and knowing where the player is, and shows as a boss. To begin with they differ in their numbers alone; what each can do that no other can comes later.
+  - *The hunters* are one to a god, each a cliché of its genre: the Chosen One (Aelthara), the Retrieval Unit (Zenaris), the Follower (Morrowgast), the Hired Gun (Corvane), the Clockwork Bailiff (Harkwright). Each waits on a level of its own between the glyph and the way out, chosen at random, awake and knowing where the player is, and shows as a boss. To begin with they differ in their numbers alone; what each can do that no other can comes later.
   - *Handing it over.* An altar of the player's god anywhere on the climb takes the glyph, and the run ends there, won.
   - *At the way out*, one step from the stairs on the first level. With no god, the player walks out: the ending is their rise to godhood. With a god, they are asked whether to give the glyph up, which wins with the lesser story, or to keep it. If they keep it and had taken no gift, a handful of creatures sent by the god stand about them and on the stairs, and must be beaten to get out. If they had taken the gift, the god comes in person and stands on the stairs: the hardest fight in the game. Beating either ends in the same rise to godhood.
-  - *The gods as creatures* are a first sketch for now: very strong, shown as bosses, each built on its hunter's numbers. What each god can do is to be designed.
+  - *The gods as creatures* are a first sketch for now: each is its hunter three times over in health and better at everything, shown as a boss and drawn as a printer's mark (`§`, `¤`, `¶`, `‡`, `®`), which no mere creature is. What each god can do is to be designed.
+  - *The endings* are a few lines each for now: the rise to godhood, and the happy ending written for one who gave the glyph up. The fanfare is wanted still.
 - **Wanted in levels, not built.** Each of these is NetHack's, to be given an equivalent.
   - *A treasure room* now and then, cut off from the rest of the level, to be dug or blasted into.
   - *Gems.*
@@ -231,7 +232,7 @@ A working draft. Each author has two names, both made up for this world and not 
 
 ## Phases
 
-Phases 1 to 7 are merged, and so are doors, traps, searching, throwing, menus, and hunger, the first of phase 8's systems. Luck and religion (altars, prayer, favour, offering, and what the gods give and take) are built and awaiting review. The glyph's bargain, the hunters, and the endings are settled under "The glyph and the gods" and are next.
+Phases 1 to 7 are merged, and so are doors, traps, searching, throwing, menus, and hunger, the first of phase 8's systems. Luck and religion (altars, prayer, favour, offering, and what the gods give and take) are merged. The glyph's bargain, the hunters, the way out, and the two endings are built and awaiting review.
 
 ### To the first playable
 

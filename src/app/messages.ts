@@ -1,7 +1,10 @@
-import { creatureKind, describeItem, gods, isVisible, itemKinds, rankNames, skills, trapKinds } from '../engine';
+import { creatureKind, describeItem, godIds, gods, isVisible, itemKinds, rankNames, skills, trapKinds } from '../engine';
 import type { GameEvent, GameState } from '../engine';
 
 const nameOf = (kind: string) => creatureKind(kind)?.name ?? 'something';
+// A creature as a sentence names it: with its article, unless it is a god, who has a name and needs none.
+const the = (kind: string) => (godIds.some((id) => gods[id].self === kind) ? nameOf(kind) : `the ${nameOf(kind)}`);
+const The = (kind: string) => the(kind).replace(/^t/, 'T');
 
 const nothingHappens = 'Nothing seems to happen.';
 
@@ -22,7 +25,8 @@ export const alertFor = (events: readonly GameEvent[], state: GameState): { text
   const told = events.filter((event) =>
     (event.type === 'hunger' && worse.indexOf(event.stage) > worse.indexOf(event.from)) ||
     event.type === 'fainted' || event.type === 'choked' || event.type === 'sickened' ||
-    event.type === 'prayed' || event.type === 'joined');
+    event.type === 'prayed' || event.type === 'joined' || event.type === 'godsAngered' ||
+    event.type === 'bargained' || event.type === 'defied');
   const text = told.map((event) => describeEvent(event, state)).filter((line) => line != null).join(' ');
   if (text === '') return undefined;
   const hold = told.some((event) => event.type === 'fainted' || (event.type === 'hunger' && event.stage !== 'hungry'));
@@ -62,7 +66,7 @@ export const describeEvent = (event: GameEvent, state: GameState): string | unde
       const { name } = trapKinds[event.trap];
       const hurts = event.damage > 0 ? ` It hurts you for ${event.damage}.` : '';
       if (event.actorId !== playerId) {
-        return isVisible(state.level, event.x, event.y) ? `The ${nameOf(event.kind)} sets off ${withArticle(name)}.` : undefined;
+        return isVisible(state.level, event.x, event.y) ? `${The(event.kind)} sets off ${withArticle(name)}.` : undefined;
       }
       switch (event.trap) {
         case 'dart':
@@ -87,14 +91,14 @@ export const describeEvent = (event: GameEvent, state: GameState): string | unde
       if (event.attackerId === playerId && event.defenderId === playerId) return `The blast catches you for ${event.damage}.`;
       if (event.attackerId === playerId) {
         return event.hit
-          ? `You hit the ${nameOf(event.defenderKind)} for ${event.damage}.`
-          : `You miss the ${nameOf(event.defenderKind)}.`;
+          ? `You hit ${the(event.defenderKind)} for ${event.damage}.`
+          : `You miss ${the(event.defenderKind)}.`;
       }
       return event.hit
-        ? `The ${nameOf(event.attackerKind)} hits you for ${event.damage}.`
-        : `The ${nameOf(event.attackerKind)} misses you.`;
+        ? `${The(event.attackerKind)} hits you for ${event.damage}.`
+        : `${The(event.attackerKind)} misses you.`;
     case 'died':
-      return event.actorId === playerId ? 'You die.' : `The ${nameOf(event.kind)} is no more.`;
+      return event.actorId === playerId ? 'You die.' : `${The(event.kind)} is no more.`;
     case 'ambushed':
       return 'It never saw you coming.';
     case 'thrown':
@@ -114,11 +118,31 @@ export const describeEvent = (event: GameEvent, state: GameState): string | unde
         ? `Your ${event.attribute} is now ${event.to}.`
         : `Your ${event.attribute} has grown with use, to ${event.to}.`;
     case 'shifted':
-      return `The ${nameOf(event.kind)} pours itself into the shape of a ${nameOf(event.form)}.`;
+      return `${The(event.kind)} pours itself into the shape of a ${nameOf(event.form)}.`;
     case 'glyphTaken':
       return 'The glyph is warm in your hand. Everything in the dark turns toward you.';
     case 'escaped':
       return 'You climb out into the light, the glyph still in your hand.';
+    case 'godsAngered':
+      return event.gods.length === godIds.length
+        ? 'You feel the attention of every god there is, and none of it is kind. They will send for the glyph.'
+        : 'You feel the anger of the other gods. They will send for the glyph.';
+    case 'godSpoke':
+      return event.gift
+        ? `${gods[event.god].name} speaks: "You have it. Return it to me, and take this for your trouble."`
+        : `${gods[event.god].name} speaks: "You have it. Return it to me." Nothing is offered.`;
+    case 'bargained':
+      return event.taken
+        ? `You give your word. ${gods[event.god].name} makes you whole, lifts every curse you carry, and blesses what you bear.`
+        : `You give no word. ${gods[event.god].name} says nothing more.`;
+    case 'glyphAsked':
+      return `${gods[event.god].name} speaks: "You have brought it. Return it to me."`;
+    case 'returned':
+      return `You give the glyph to ${gods[event.god].name}.`;
+    case 'defied':
+      return event.inPerson
+        ? `You keep it. ${gods[event.god].name} comes to take it in person, and stands between you and the way out.`
+        : `You keep it. ${gods[event.god].name} sends others to take it, and they stand between you and the way out.`;
     case 'arrived':
       if (event.fell === true) return `You land on level ${event.depth}.`;
       return event.from === 'above' ? `You go down to level ${event.depth}.` : `You climb back to level ${event.depth}.`;
@@ -143,20 +167,22 @@ export const describeEvent = (event: GameEvent, state: GameState): string | unde
       return event.slot === 'weapon'
         ? `You put away the ${describeItem(event.item, lore)}.`
         : `You take off the ${describeItem(event.item, lore)}.`;
+    // The line says it is cursed, so the name need not.
     case 'stuck':
-      return `The ${describeItem(event.item, lore)} will not come away. It is cursed.`;
+      return `The ${describeItem({ ...event.item, judged: false }, lore)} will not come away. It is cursed.`;
     case 'bound':
       return event.slot === 'weapon'
-        ? `The ${describeItem(event.item, lore)} fuses to your hand. It is cursed, and will not be put down.`
-        : `The ${describeItem(event.item, lore)} fuses to you. It is cursed, and will not come off.`;
+        ? `The ${describeItem({ ...event.item, judged: false }, lore)} fuses to your hand. It is cursed, and will not be put down.`
+        : `The ${describeItem({ ...event.item, judged: false }, lore)} fuses to you. It is cursed, and will not come off.`;
     // What a creature does out of sight, the player doesn't hear about.
     case 'taken':
       return isVisible(state.level, event.x, event.y)
-        ? `The ${nameOf(event.kind)} picks up ${withArticle(describeItem(event.item, lore))}.`
+        ? `${The(event.kind)} picks up ${withArticle(describeItem(event.item, lore))}.`
         : undefined;
+    // What a dying creature leaves lies there to be seen; only the glyph is worth a line.
     case 'left':
-      return isVisible(state.level, event.x, event.y)
-        ? `It leaves ${withArticle(describeItem(event.item, lore))}.`
+      return event.item.kind === 'glyph' && isVisible(state.level, event.x, event.y)
+        ? 'It leaves the glyph.'
         : undefined;
     case 'identified':
       return `That was ${/^[aeiou]/.test(itemKinds[event.kind].name) ? 'an' : 'a'} ${itemKinds[event.kind].name}.`;
@@ -268,6 +294,10 @@ export const describeEvent = (event: GameEvent, state: GameState): string | unde
           return 'Something is in the doorway.';
         case 'noTrap':
           return 'You know of no trap there.';
+        case 'mustAnswer':
+          return 'A god is waiting for your answer.';
+        case 'barred':
+          return 'The way out is barred while those sent to stop you live.';
         case 'noAltar':
           return 'There is no altar here.';
         case 'cantDisarm':
